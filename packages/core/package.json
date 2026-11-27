@@ -18,7 +18,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
-    "@prisma/client": "^6.0.0"
+    "@prisma/client": "^6.0.0",
+    "bullmq": "^6.7.10"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

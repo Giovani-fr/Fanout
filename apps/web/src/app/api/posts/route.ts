@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { parseHashtags, prisma } from "@fanout/core";
+import { enqueuePublish, parseHashtags, prisma } from "@fanout/core";
 
 export const dynamic = "force-dynamic";
 
@@ -63,5 +63,18 @@ export async function POST(req: Request) {
       },
     },
   });
+
+  // Queue every target. A scheduled post becomes a delayed job (survives restarts: Redis persists it).
+  const targets = await prisma.postTarget.findMany({ where: { postId: post.id } });
+  try {
+    for (const t of targets) await enqueuePublish(t.id, post.scheduledAt);
+  } catch (e) {
+    console.error("[posts] could not enqueue:", e instanceof Error ? e.message : e);
+    await prisma.postTarget.updateMany({
+      where: { postId: post.id },
+      data: { status: "ERROR", errorCode: "queue_unavailable", errorMessage: "The publishing queue (Redis) is not reachable. Retry once it is back." },
+    });
+    return NextResponse.json({ id: post.id, warning: "Saved, but the queue is unavailable." }, { status: 201 });
+  }
   return NextResponse.json({ id: post.id }, { status: 201 });
 }

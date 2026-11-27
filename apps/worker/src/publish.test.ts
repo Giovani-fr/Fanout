@@ -1,0 +1,140 @@
+// Publishing logic tested with a SIMULATED adapter and an in-memory store.
+// Nothing here talks to YouTube, Redis or Postgres.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { PlatformError, type PlatformAdapter, type PublishInput } from "@fanout/core";
+import { processTarget, MAX_TOTAL_ATTEMPTS, type PublishDeps, type PublishStore, type TargetRecord } from "./publish";
+
+function setup(overrides: Partial<TargetRecord> = {}, publish: (i: PublishInput) => Promise<{ externalId: string; url: string }> = async () => ({ externalId: "sim1", url: "https://sim.example/watch/sim1" })) {
+  const target: TargetRecord = {
+    id: "t1",
+    postId: "p1",
+    platform: "YOUTUBE",
+    status: "PENDING",
+    attempts: 0,
+    fields: { title: "Recipe tutorial" },
+    videoPath: "/data/uploads/videos/v.mp4",
+    videoMime: "video/mp4",
+    account: { id: "a1", accessTokenEnc: "enc:old", refreshTokenEnc: "enc:refresh", expiresAt: new Date(0), scopes: [] },
+    ...overrides,
+  };
+  const log: string[] = [];
+  const saved: unknown[] = [];
+  let claimed = false;
+  const store: PublishStore = {
+    load: async () => target,
+    claim: async () => (claimed ? false : (claimed = true)),
+    progress: async (_id, p) => void log.push(`progress:${p}`),
+    saveTokens: async (_a, t) => void saved.push(t),
+    markPublished: async (_id, r) => void log.push(`published:${r.url}`),
+    markError: async (_id, code, msg) => void log.push(`error:${code}:${msg}`),
+    markRetrying: async (_id, code) => void log.push(`retrying:${code}`),
+  };
+  const adapter = { platform: "YOUTUBE", publish } as unknown as PlatformAdapter; // the simulated adapter
+  const deps: PublishDeps = {
+    store,
+    getAdapter: () => adapter,
+    encrypt: (s) => `enc:${s}`,
+    decrypt: (s) => s.replace(/^enc:/, ""),
+    fileExists: async () => true,
+    now: () => new Date("2026-11-27T10:00:00Z"),
+  };
+  return { deps, log, saved, target };
+}
+
+test("publishes, reports progress and stores the link", async () => {
+  const { deps, log } = setup({}, async (i) => {
+    i.onProgress?.(50);
+    i.onProgress?.(100);
+    return { externalId: "sim1", url: "https://sim.example/watch/sim1" };
+  });
+  assert.deepEqual(await processTarget("t1", deps, { isLastAttempt: false }), { type: "published" });
+  assert.ok(log.includes("progress:50"));
+  assert.ok(log.includes("published:https://sim.example/watch/sim1"));
+});
+
+test("decrypts tokens for the adapter and stores refreshed ones encrypted", async () => {
+  let seen: PublishInput | undefined;
+  const { deps, saved } = setup({}, async (i) => {
+    seen = i;
+    await i.onTokens?.({ accessToken: "new-access", refreshToken: "refresh", expiresAt: new Date(1), scopes: ["s"] });
+    return { externalId: "x", url: "u" };
+  });
+  await processTarget("t1", deps, { isLastAttempt: false });
+  assert.equal(seen?.tokens.accessToken, "old");
+  assert.equal(seen?.tokens.refreshToken, "refresh");
+  assert.equal(seen?.fields.mimeType, "video/mp4");
+  assert.deepEqual(saved[0], { accessTokenEnc: "enc:new-access", refreshTokenEnc: "enc:refresh", expiresAt: new Date(1), scopes: ["s"] });
+});
+
+test("already published targets are not published twice", async () => {
+  const { deps, log } = setup({ status: "PUBLISHED" });
+  assert.deepEqual(await processTarget("t1", deps, { isLastAttempt: false }), { type: "skipped" });
+  assert.equal(log.length, 0);
+});
+
+test("a second worker cannot claim the same target", async () => {
+  const { deps } = setup();
+  await processTarget("t1", deps, { isLastAttempt: false });
+  const again = setup();
+  again.deps.store.claim = async () => false;
+  assert.deepEqual(await processTarget("t1", again.deps, { isLastAttempt: false }), { type: "skipped" });
+});
+
+test("quota error: waits until the reset instead of failing", async () => {
+  const resetAt = new Date("2026-11-28T08:00:00Z");
+  const { deps, log } = setup({}, async () => {
+    throw new PlatformError("quota_exceeded", "Quota used up.", true, resetAt);
+  });
+  const out = await processTarget("t1", deps, { isLastAttempt: true });
+  assert.equal(out.type, "retry");
+  assert.equal(out.type === "retry" && out.delayMs, resetAt.getTime() - new Date("2026-11-27T10:00:00Z").getTime());
+  assert.ok(log.includes("retrying:quota_exceeded"));
+});
+
+test("quota waits stop after the total attempt ceiling", async () => {
+  const { deps, log } = setup({ attempts: MAX_TOTAL_ATTEMPTS - 1 }, async () => {
+    throw new PlatformError("quota_exceeded", "Quota used up.", true, new Date("2026-11-28T08:00:00Z"));
+  });
+  assert.equal((await processTarget("t1", deps, { isLastAttempt: false })).type, "failed");
+  assert.ok(log.some((l) => l.startsWith("error:quota_exceeded")));
+});
+
+test("network error retries with backoff, then fails on the last attempt", async () => {
+  const fail = async () => {
+    throw new PlatformError("network", "Connection lost.", true);
+  };
+  const first = setup({}, fail);
+  const r1 = await processTarget("t1", first.deps, { isLastAttempt: false });
+  assert.equal(r1.type === "retry" && r1.delayMs, undefined);
+  const last = setup({}, fail);
+  assert.equal((await processTarget("t1", last.deps, { isLastAttempt: true })).type, "failed");
+  assert.ok(last.log.some((l) => l.startsWith("error:network")));
+});
+
+test("permanent errors fail at once with a readable message", async () => {
+  const { deps, log } = setup({}, async () => {
+    throw new PlatformError("invalid_metadata", "YouTube rejected the title.");
+  });
+  assert.deepEqual(await processTarget("t1", deps, { isLastAttempt: false }), { type: "failed" });
+  assert.ok(log.includes("error:invalid_metadata:YouTube rejected the title."));
+});
+
+test("unexpected exceptions become a retryable, readable error", async () => {
+  const { deps, log } = setup({}, async () => {
+    throw new Error("boom");
+  });
+  assert.equal((await processTarget("t1", deps, { isLastAttempt: true })).type, "failed");
+  assert.ok(log.some((l) => l.includes("Unexpected error: boom")));
+});
+
+test("missing video or account fail without calling the adapter", async () => {
+  let called = false;
+  const noVideo = setup({ videoPath: null }, async () => ((called = true), { externalId: "x", url: "u" }));
+  await processTarget("t1", noVideo.deps, { isLastAttempt: false });
+  assert.ok(noVideo.log.some((l) => l.startsWith("error:video_missing")));
+  const noAccount = setup({ account: null });
+  await processTarget("t1", noAccount.deps, { isLastAttempt: false });
+  assert.ok(noAccount.log.some((l) => l.startsWith("error:no_account")));
+  assert.equal(called, false);
+});
