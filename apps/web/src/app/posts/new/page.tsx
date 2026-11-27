@@ -1,4 +1,4 @@
-import { prisma } from "@fanout/core";
+import { isAiEnabled, prisma } from "@fanout/core";
 import { defaultCleanup, defaultPrivacy } from "@/lib/config";
 import { NewPostForm } from "./new-post-form";
 
@@ -16,7 +16,7 @@ export default async function NewPostPage() {
         <a href="/">← Home</a>
       </p>
       <h1>New post</h1>
-      <NewPostForm accounts={accounts} defaultPrivacy={defaultPrivacy()} defaultCleanup={defaultCleanup()} />
+      <NewPostForm aiAvailable={isAiEnabled()} accounts={accounts} defaultPrivacy={defaultPrivacy()} defaultCleanup={defaultCleanup()} />
     </main>
   );
 }

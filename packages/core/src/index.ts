@@ -3,3 +3,4 @@ export * from "./db";
 export * from "./crypto";
 export * from "./adapters";
 export * from "./adapt";
+export * from "./ai";

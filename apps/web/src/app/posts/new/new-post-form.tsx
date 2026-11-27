@@ -19,10 +19,12 @@ function Counter({ value, max }: { value: string; max: number }) {
 }
 
 export function NewPostForm({
+  aiAvailable,
   accounts,
   defaultPrivacy,
   defaultCleanup,
 }: {
+  aiAvailable: boolean;
   accounts: Account[];
   defaultPrivacy: Privacy;
   defaultCleanup: { policy: "NOW" | "AFTER_DAYS" | "NEVER"; days: number };
@@ -33,6 +35,8 @@ export function NewPostForm({
   const [hashtags, setHashtags] = useState("");
   const [versions, setVersions] = useState<Versions | null>(null);
   const [mode, setMode] = useState("");
+  const [useAi, setUseAi] = useState(aiAvailable);
+  const [notice, setNotice] = useState("");
   const [tab, setTab] = useState<Tab>("YOUTUBE");
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
   const [ytTags, setYtTags] = useState("");
@@ -50,7 +54,7 @@ export function NewPostForm({
     const res = await fetch("/api/adapt", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title, description, hashtags }),
+      body: JSON.stringify({ title, description, hashtags, useAi }),
     });
     const json = await res.json().catch(() => ({}));
     setBusy(false);
@@ -58,6 +62,7 @@ export function NewPostForm({
     setVersions(json.versions);
     setYtTags((json.versions as Versions).YOUTUBE.tags.join(", "));
     setMode(json.mode);
+    setNotice(json.notice ?? "");
   }
 
   function patch<K extends Tab>(key: K, changes: Partial<Versions[K]>) {
@@ -126,7 +131,13 @@ export function NewPostForm({
         <button type="button" onClick={generate} disabled={busy || !title.trim()}>
           Generate versions
         </button>{" "}
-        {mode && <small>mode: {mode}</small>}
+        {aiAvailable && (
+          <label>
+            <input type="checkbox" checked={useAi} onChange={(e) => setUseAi(e.target.checked)} /> Rewrite with AI
+          </label>
+        )}{" "}
+        {mode && <small>mode: {mode === "ai" ? "AI (Claude)" : "templates"}</small>}
+        {notice && <small style={{ color: "darkorange" }}> {notice}</small>}
       </p>
 
       {versions && (

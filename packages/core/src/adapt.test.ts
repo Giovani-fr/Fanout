@@ -43,3 +43,25 @@ test("works with an empty description and no hashtags", () => {
   assert.equal(v.INSTAGRAM.caption, "Only a title");
   assert.equal(v.YOUTUBE.description, "");
 });
+
+import { clampVersions } from "./adapt";
+
+test("clampVersions enforces limits on untrusted input", () => {
+  const v = clampVersions(
+    {
+      YOUTUBE: { title: "t".repeat(300), description: "d".repeat(9000), tags: ["a".repeat(600), "ok"], hashtags: Array.from({ length: 40 }, (_, i) => `h${i}`) },
+      INSTAGRAM: { caption: "c".repeat(5000), hashtags: ["#x", "y"] },
+      TIKTOK: { caption: 123 as unknown as string, hashtags: "nope" as unknown as string[] },
+    },
+    "unlisted",
+  );
+  assert.ok(v.YOUTUBE.title.length <= 100);
+  assert.ok(new TextEncoder().encode(v.YOUTUBE.description).length <= 5000);
+  assert.ok(v.YOUTUBE.hashtags.length <= 15);
+  assert.equal(v.YOUTUBE.privacy, "unlisted");
+  assert.ok(v.YOUTUBE.tags.join(",").length <= 500);
+  assert.ok(v.INSTAGRAM.caption.length <= 2200);
+  assert.deepEqual(v.INSTAGRAM.hashtags, ["x", "y"]);
+  assert.equal(v.TIKTOK.caption, "");
+  assert.deepEqual(v.TIKTOK.hashtags, []);
+});

@@ -139,3 +139,32 @@ export function adaptWithTemplates(base: BaseText, defaultPrivacy: Privacy = "pr
     },
   };
 }
+
+/**
+ * Enforces every platform limit on text that did not come from our templates (AI output, user edits).
+ * Never trusts the source: the result always respects LIMITS.
+ */
+export function clampVersions(input: Partial<Record<keyof Versions, Record<string, unknown>>>, privacy: Privacy): Versions {
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  const tags = (v: unknown) => parseHashtags(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  const yt = input.YOUTUBE ?? {};
+  const ig = input.INSTAGRAM ?? {};
+  const tt = input.TIKTOK ?? {};
+
+  const ytHashtags = tags(yt.hashtags).slice(0, LIMITS.youtube.hashtags);
+  const igHashtags = tags(ig.hashtags).slice(0, LIMITS.instagram.hashtags);
+  const ttHashtags = tags(tt.hashtags).slice(0, LIMITS.tiktok.hashtags);
+  const rawTags = Array.isArray(yt.tags) ? yt.tags.filter((x): x is string => typeof x === "string").map((t) => t.trim()) : [];
+
+  return {
+    YOUTUBE: {
+      title: truncate(str(yt.title), LIMITS.youtube.title),
+      description: truncateBytes(str(yt.description).trim(), LIMITS.youtube.descriptionBytes),
+      tags: buildTags(rawTags.filter(Boolean), LIMITS.youtube.tagsChars),
+      hashtags: ytHashtags,
+      privacy,
+    },
+    INSTAGRAM: { caption: truncate(str(ig.caption), LIMITS.instagram.caption), hashtags: igHashtags },
+    TIKTOK: { caption: truncate(str(tt.caption), LIMITS.tiktok.caption), hashtags: ttHashtags },
+  };
+}
