@@ -16,7 +16,7 @@ services:
     environment:
       <<: *app-env
     ports:
-      - "3000:3000"
+      - "${WEB_PORT:-3000}:3000"
     volumes:
       - uploads:/data/uploads
     depends_on:
