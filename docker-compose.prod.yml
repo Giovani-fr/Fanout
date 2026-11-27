@@ -1,0 +1,28 @@
+# VPS setup with automatic HTTPS (Caddy):
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Requires APP_DOMAIN in .env pointing (DNS) to the VPS, and ports 80/443 open.
+services:
+  web:
+    # Only Caddy is exposed to the internet.
+    ports: !reset []
+    environment:
+      SESSION_COOKIE_SECURE: "true"
+
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web: { condition: service_healthy }
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:
