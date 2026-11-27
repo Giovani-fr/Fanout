@@ -141,6 +141,8 @@ Short version (details and sources in [docs/platform-approvals.md](docs/platform
 - [docs/decisions.md](docs/decisions.md): architecture decisions and why.
 - [docs/platform-approvals.md](docs/platform-approvals.md): quotas and approvals per platform.
 - [docs/audit-checklist.md](docs/audit-checklist.md): checklist and text for the YouTube quota extension form.
+- [docs/manual-steps.md](docs/manual-steps.md): what you must do outside the code.
+- [docs/phase1-run-log.md](docs/phase1-run-log.md): record of the Phase 1 acceptance run.
 
 ## License
 
