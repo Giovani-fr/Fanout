@@ -1,20 +1,22 @@
-"use client";
+import { prisma } from "@fanout/core";
+import { defaultCleanup, defaultPrivacy } from "@/lib/config";
+import { NewPostForm } from "./new-post-form";
 
-import { useState } from "react";
-import { UploadField } from "./upload-field";
+export const dynamic = "force-dynamic";
 
-export default function NewPostPage() {
-  const [uploadId, setUploadId] = useState<string | null>(null);
-
+export default async function NewPostPage() {
+  const accounts = await prisma.platformAccount.findMany({
+    where: { platform: "YOUTUBE" },
+    select: { id: true, displayName: true },
+    orderBy: { createdAt: "asc" },
+  });
   return (
-    <main style={{ padding: 32, maxWidth: 720 }}>
+    <main style={{ padding: 32, maxWidth: 760 }}>
       <p>
         <a href="/">← Home</a>
       </p>
       <h1>New post</h1>
-      <h2>1. Video</h2>
-      <UploadField onDone={(id) => setUploadId(id)} />
-      {uploadId && <p>Upload id: {uploadId}</p>}
+      <NewPostForm accounts={accounts} defaultPrivacy={defaultPrivacy()} defaultCleanup={defaultCleanup()} />
     </main>
   );
 }
