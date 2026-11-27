@@ -9,11 +9,15 @@ import {
   redisConnection,
   type PublishJobData,
 } from "@fanout/core";
+import { cleanupAfterPublish, runSweep, type CleanupDeps } from "./cleanup";
+import { prismaCleanupStore } from "./cleanup-store";
 import { processTarget } from "./publish";
 import { prismaStore } from "./store";
 
 const port = Number(process.env.WORKER_HEALTH_PORT ?? 3001);
 const concurrency = Number(process.env.WORKER_CONCURRENCY ?? 2);
+
+const cleanupDeps: CleanupDeps = { store: prismaCleanupStore, uploadRoot: process.env.UPLOAD_DIR ?? "/data/uploads" };
 
 const worker = new Worker<PublishJobData>(
   PUBLISH_QUEUE,
@@ -24,6 +28,10 @@ const worker = new Worker<PublishJobData>(
       { store: prismaStore, getAdapter: (p) => getAdapter(p as never), encrypt, decrypt },
       { isLastAttempt },
     );
+    if (outcome.type === "published") {
+      // Cleanup problems must never turn a successful publication into a failed job.
+      await cleanupAfterPublish(outcome.postId, cleanupDeps).catch((e) => console.warn("[cleanup] failed:", e instanceof Error ? e.message : e));
+    }
     if (outcome.type !== "retry") return outcome.type;
 
     if (outcome.delayMs) {
@@ -40,6 +48,11 @@ worker.on("completed", (job, result) => console.log(`[worker] job ${job.id} ${re
 worker.on("failed", (job, err) => console.warn(`[worker] job ${job?.id} attempt failed: ${err.message}`));
 worker.on("error", (err) => console.error("[worker] queue error:", err.message));
 
+// "After N days" policy and abandoned uploads: sweep shortly after start, then hourly.
+const sweep = () => runSweep(cleanupDeps).catch((e) => console.warn("[cleanup] sweep failed:", e instanceof Error ? e.message : e));
+const firstSweep = setTimeout(sweep, 30_000);
+const sweepTimer = setInterval(sweep, 60 * 60 * 1000);
+
 // Minimal health endpoint so Docker can tell the worker is alive.
 const server = createServer((req, res) => {
   if (req.url === "/health") {
@@ -53,6 +66,8 @@ const server = createServer((req, res) => {
 server.listen(port, () => console.log(`[worker] ${APP_NAME} worker up (concurrency ${concurrency}), health on :${port}`));
 
 async function shutdown() {
+  clearTimeout(firstSweep);
+  clearInterval(sweepTimer);
   await worker.close();
   server.close(() => process.exit(0));
 }

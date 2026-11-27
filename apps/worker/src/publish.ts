@@ -42,7 +42,7 @@ export interface PublishDeps {
 }
 
 export type Outcome =
-  | { type: "published" }
+  | { type: "published"; postId: string }
   | { type: "skipped" }
   | { type: "failed" }
   /** delayMs set: wait that long (quota reset). Unset: let the queue's exponential backoff decide. */
@@ -103,7 +103,7 @@ export async function processTarget(
         }),
     });
     await store.markPublished(targetId, result);
-    return { type: "published" };
+    return { type: "published", postId: target.postId };
   } catch (err) {
     const e =
       err instanceof PlatformError
