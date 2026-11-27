@@ -1,18 +1,25 @@
 import { loadRecentPosts } from "@/lib/post-view";
 import { youtubeQuotaStatus } from "@/lib/quota-status";
+import { tokenWarnings } from "@/lib/token-warnings";
 import { LogoutButton } from "./logout-button";
 import { StatusBadge } from "./status-badge";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  const [posts, quota] = await Promise.all([loadRecentPosts(), youtubeQuotaStatus()]);
+  const [posts, quota, warnings] = await Promise.all([loadRecentPosts(), youtubeQuotaStatus(), tokenWarnings()]);
   return (
     <main style={{ padding: 32, maxWidth: 860 }}>
       <h1>Fanout</h1>
       <p>
         <a href="/posts/new">+ New post</a> · <a href="/accounts">Connected accounts</a> · <LogoutButton />
       </p>
+
+      {warnings.map((w) => (
+        <p key={w.accountId} role="alert" style={{ color: "crimson" }}>
+          Instagram @{w.name}: {w.message} <a href="/accounts">Open accounts</a>
+        </p>
+      ))}
 
       <p>
         <small>

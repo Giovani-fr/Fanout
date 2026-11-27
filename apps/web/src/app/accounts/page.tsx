@@ -47,7 +47,7 @@ export default async function AccountsPage({
           <li key={a.id}>
             ● @{a.displayName} <DisconnectButton id={a.id} />
             {a.expiresAt && (
-              <div style={{ fontSize: 13, opacity: 0.75 }}>Login valid until {a.expiresAt.toISOString().slice(0, 10)}</div>
+              <div style={{ fontSize: 13, opacity: 0.75 }}>Login valid until {a.expiresAt.toISOString().slice(0, 10)} (renewed automatically)</div>
             )}
             {a.refreshError && (
               <div role="alert" style={{ fontSize: 13, color: "crimson" }}>

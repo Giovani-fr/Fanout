@@ -6,6 +6,7 @@ import {
   decrypt,
   encrypt,
   getAdapter,
+  instagramAdapter,
   redisConnection,
   type PublishJobData,
 } from "@fanout/core";
@@ -13,6 +14,8 @@ import { cleanupAfterPublish, runSweep, type CleanupDeps } from "./cleanup";
 import { prismaCleanupStore } from "./cleanup-store";
 import { processTarget } from "./publish";
 import { prismaStore } from "./store";
+import { refreshDueTokens } from "./token-refresh";
+import { prismaTokenRefreshStore } from "./token-refresh-store";
 
 const port = Number(process.env.WORKER_HEALTH_PORT ?? 3001);
 const concurrency = Number(process.env.WORKER_CONCURRENCY ?? 2);
@@ -53,6 +56,14 @@ const sweep = () => runSweep(cleanupDeps).catch((e) => console.warn("[cleanup] s
 const firstSweep = setTimeout(sweep, 30_000);
 const sweepTimer = setInterval(sweep, 60 * 60 * 1000);
 
+// Instagram tokens last 60 days: renew the ones that are due, twice a day. Failures show up on the accounts screen.
+const refreshTokens = () =>
+  refreshDueTokens({ store: prismaTokenRefreshStore, refresh: (t) => instagramAdapter.refreshToken(t), encrypt, decrypt })
+    .then((r) => r.refreshed + r.failed > 0 && console.log(`[tokens] instagram renewed ${r.refreshed}, failed ${r.failed}`))
+    .catch((e) => console.warn("[tokens] renewal run failed:", e instanceof Error ? e.message : e));
+const firstRefresh = setTimeout(refreshTokens, 45_000);
+const refreshTimer = setInterval(refreshTokens, 12 * 60 * 60 * 1000);
+
 // Minimal health endpoint so Docker can tell the worker is alive.
 const server = createServer((req, res) => {
   if (req.url === "/health") {
@@ -68,6 +79,8 @@ server.listen(port, () => console.log(`[worker] ${APP_NAME} worker up (concurren
 async function shutdown() {
   clearTimeout(firstSweep);
   clearInterval(sweepTimer);
+  clearTimeout(firstRefresh);
+  clearInterval(refreshTimer);
   await worker.close();
   server.close(() => process.exit(0));
 }
