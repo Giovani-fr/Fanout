@@ -21,7 +21,8 @@ Sources: [videos.insert](https://developers.google.com/youtube/v3/docs/videos/in
   **7 days**, and you must reconnect the account weekly. Fix: Google Cloud Console > Google Auth Platform >
   Audience > **Publish app** ("In production"). For a personal, single-user instance you can stay unverified:
   Google shows an "unverified app" warning on the consent screen that you accept once, and tokens stop expiring
-  after 7 days. (Unverified apps are limited to 100 users, which is irrelevant here.)
+  after 7 days. Verification limits for unverified apps were not checked on the pages read: confirm them in the
+  Google Identity docs if you plan to use more than your own account.
 - **Newer upload fields:** `status.containsSyntheticMedia` and `status.selfDeclaredMadeForKids` exist in `videos.insert`.
   Fanout sends `selfDeclaredMadeForKids: false` by default.
 
