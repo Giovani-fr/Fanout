@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { clampVersions, LIMITS, type BaseText, type Privacy, type Versions } from "./adapt";
 
 // Optional AI mode: only used when ANTHROPIC_API_KEY is set.
-export const DEFAULT_AI_MODEL = "claude-opus-5-5";
+export const DEFAULT_AI_MODEL = "claude-sonnet-5-5";
 
 export function isAiEnabled(): boolean {
   return Boolean(process.env.ANTHROPIC_API_KEY);
