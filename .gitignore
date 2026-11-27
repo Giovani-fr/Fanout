@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.next/
+*.tsbuildinfo
+
+# Secrets: never commit
+.env
+.env.*
+!.env.example
+
+# Local data
+data/
+uploads/
+*.log
+.DS_Store
+Thumbs.db
