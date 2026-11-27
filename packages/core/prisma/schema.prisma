@@ -1,0 +1,108 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Platform {
+  YOUTUBE
+  INSTAGRAM
+  TIKTOK
+}
+
+enum TargetStatus {
+  PENDING
+  UPLOADING
+  PUBLISHED
+  ERROR
+}
+
+enum CleanupPolicy {
+  NOW
+  AFTER_DAYS
+  NEVER
+}
+
+enum UploadStatus {
+  RECEIVING
+  COMPLETE
+  ABORTED
+}
+
+/// A connected account on a platform. Tokens are stored encrypted (AES-256-GCM).
+model PlatformAccount {
+  id              String    @id @default(cuid())
+  platform        Platform
+  externalId      String
+  displayName     String
+  accessTokenEnc  String?
+  refreshTokenEnc String?
+  expiresAt       DateTime?
+  scopes          String[]
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  targets         PostTarget[]
+
+  @@unique([platform, externalId])
+}
+
+/// Chunked upload in progress (resumable). Becomes the video of a Post.
+model Upload {
+  id            String       @id @default(cuid())
+  filename      String
+  mimeType      String
+  size          BigInt
+  receivedBytes BigInt       @default(0)
+  tmpPath       String
+  status        UploadStatus @default(RECEIVING)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  post          Post?
+}
+
+model Post {
+  id               String        @id @default(cuid())
+  title            String
+  description      String        @default("")
+  hashtags         String[]
+  uploadId         String?       @unique
+  upload           Upload?       @relation(fields: [uploadId], references: [id])
+  videoPath        String?
+  videoSize        BigInt?
+  videoMime        String?
+  scheduledAt      DateTime?
+  cleanupPolicy    CleanupPolicy @default(AFTER_DAYS)
+  cleanupAfterDays Int           @default(7)
+  videoDeletedAt   DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  targets          PostTarget[]
+}
+
+/// One publication of a Post on one platform, with its adapted fields and status.
+model PostTarget {
+  id           String       @id @default(cuid())
+  postId       String
+  post         Post         @relation(fields: [postId], references: [id], onDelete: Cascade)
+  platform     Platform
+  accountId    String?
+  account      PlatformAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  /// Platform-specific fields (title, description, tags, hashtags, privacy...).
+  fields       Json
+  status       TargetStatus @default(PENDING)
+  progress     Int          @default(0)
+  externalId   String?
+  url          String?
+  errorCode    String?
+  errorMessage String?
+  attempts     Int          @default(0)
+  publishedAt  DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@unique([postId, platform])
+  @@index([status])
+}

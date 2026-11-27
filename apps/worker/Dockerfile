@@ -8,10 +8,11 @@ COPY package.json package-lock.json* ./
 COPY apps/web/package.json apps/web/
 COPY apps/worker/package.json apps/worker/
 COPY packages/core/package.json packages/core/
-RUN npm install --no-audit --no-fund
+RUN npm install --no-audit --no-fund --ignore-scripts
 
 COPY tsconfig.base.json ./
 COPY packages packages
+RUN npm run generate -w @fanout/core
 COPY apps/worker apps/worker
 
 ENV NODE_ENV=production
