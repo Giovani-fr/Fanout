@@ -8,6 +8,5 @@ function stub(platform: Platform, label: string): PlatformAdapter {
   return { platform, getAuthUrl: fail, connect: fail, publish: fail, status: fail };
 }
 
-// Interface ready, implementation planned for later phases.
-export const instagramAdapter = stub("INSTAGRAM", "Instagram");
+// Interface ready, implementation planned for a later phase. (Instagram lives in instagram.ts.)
 export const tiktokAdapter = stub("TIKTOK", "TikTok");

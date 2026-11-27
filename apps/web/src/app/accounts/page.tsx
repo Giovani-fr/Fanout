@@ -11,6 +11,7 @@ export default async function AccountsPage({
   const { error, connected } = await searchParams;
   const accounts = await prisma.platformAccount.findMany({ orderBy: { createdAt: "asc" } });
   const youtube = accounts.filter((a) => a.platform === "YOUTUBE");
+  const instagram = accounts.filter((a) => a.platform === "INSTAGRAM");
 
   return (
     <main style={{ padding: 32, maxWidth: 640 }}>
@@ -40,7 +41,26 @@ export default async function AccountsPage({
       </p>
 
       <h2>Instagram</h2>
-      <p>Coming soon.</p>
+      {instagram.length === 0 && <p>No account connected.</p>}
+      <ul>
+        {instagram.map((a) => (
+          <li key={a.id}>
+            ● @{a.displayName} <DisconnectButton id={a.id} />
+            {a.expiresAt && (
+              <div style={{ fontSize: 13, opacity: 0.75 }}>Login valid until {a.expiresAt.toISOString().slice(0, 10)}</div>
+            )}
+            {a.refreshError && (
+              <div role="alert" style={{ fontSize: 13, color: "crimson" }}>
+                Could not renew the login: {a.refreshError} Reconnect the account if this keeps happening.
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p>
+        <a href="/api/oauth/instagram/start">{instagram.length ? "Connect another account" : "Connect Instagram"}</a>
+      </p>
+      <p style={{ fontSize: 13, opacity: 0.75 }}>Requires an Instagram professional (business or creator) account.</p>
       <h2>TikTok</h2>
       <p>Coming soon.</p>
     </main>
