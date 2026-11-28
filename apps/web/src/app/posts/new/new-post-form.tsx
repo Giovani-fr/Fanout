@@ -5,7 +5,8 @@ import { LIMITS, parseHashtags, formatHashtags, type Privacy, type Versions } fr
 import { UploadField } from "./upload-field";
 
 type Tab = "YOUTUBE" | "INSTAGRAM" | "TIKTOK";
-type Account = { id: string; displayName: string };
+type Account = { id: string; displayName: string; problem?: string };
+type Accounts = { YOUTUBE: Account[]; INSTAGRAM: Account[] };
 
 const box = { display: "block", width: "100%", padding: 8, boxSizing: "border-box" as const };
 const label = { display: "block", marginTop: 12 };
@@ -25,7 +26,7 @@ export function NewPostForm({
   defaultCleanup,
 }: {
   aiAvailable: boolean;
-  accounts: Account[];
+  accounts: Accounts;
   defaultPrivacy: Privacy;
   defaultCleanup: { policy: "NOW" | "AFTER_DAYS" | "NEVER"; days: number };
 }) {
@@ -38,7 +39,12 @@ export function NewPostForm({
   const [useAi, setUseAi] = useState(aiAvailable);
   const [notice, setNotice] = useState("");
   const [tab, setTab] = useState<Tab>("YOUTUBE");
-  const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
+  const [accountId, setAccountId] = useState(accounts.YOUTUBE[0]?.id ?? "");
+  const [igAccountId, setIgAccountId] = useState(accounts.INSTAGRAM[0]?.id ?? "");
+  // A platform is published only when it is ticked and has a connected account.
+  const [toYoutube, setToYoutube] = useState(accounts.YOUTUBE.length > 0);
+  const [toInstagram, setToInstagram] = useState(accounts.INSTAGRAM.length > 0);
+  const [savedWarnings, setSavedWarnings] = useState<string[]>([]);
   const [ytTags, setYtTags] = useState("");
   const [when, setWhen] = useState<"now" | "schedule">("now");
   const [scheduledAt, setScheduledAt] = useState("");
@@ -74,6 +80,11 @@ export function NewPostForm({
     setError("");
     setBusy(true);
     const yt = versions.YOUTUBE;
+    const targets: Record<string, unknown> = {};
+    if (toYoutube) {
+      targets.YOUTUBE = { accountId, fields: { ...yt, tags: ytTags.split(",").map((t) => t.trim()).filter(Boolean) } };
+    }
+    if (toInstagram) targets.INSTAGRAM = { accountId: igAccountId, fields: { caption: versions.INSTAGRAM.caption } };
     const res = await fetch("/api/posts", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -85,29 +96,35 @@ export function NewPostForm({
         scheduledAt: when === "schedule" && scheduledAt ? new Date(scheduledAt).toISOString() : null,
         cleanupPolicy: cleanup,
         cleanupAfterDays: cleanupDays,
-        targets: {
-          YOUTUBE: {
-            accountId,
-            fields: { ...yt, tags: ytTags.split(",").map((t) => t.trim()).filter(Boolean) },
-          },
-        },
+        targets,
       }),
     });
     const json = await res.json().catch(() => ({}));
     setBusy(false);
     if (!res.ok) return setError(json.error ?? "Could not save the post.");
+    setSavedWarnings(Array.isArray(json.warnings) ? json.warnings : []);
     setSavedId(json.id);
   }
 
   if (savedId) {
     return (
-      <p>
-        ✔ Post saved. <a href={`/posts/${savedId}`}>View status</a>
-      </p>
+      <div>
+        <p>
+          ✔ Post saved. <a href={`/posts/${savedId}`}>View status</a>
+        </p>
+        {savedWarnings.map((w) => (
+          <p key={w} style={{ color: "darkorange" }}>
+            <small>{w}</small>
+          </p>
+        ))}
+      </div>
     );
   }
 
-  const canPublish = !!uploadId && !!versions && !!accountId && !busy && (when === "now" || !!scheduledAt);
+  const youtubeReady = toYoutube && !!accountId;
+  const instagramReady = toInstagram && !!igAccountId && versions !== null && versions.INSTAGRAM.caption.length <= LIMITS.instagram.caption;
+  const selectionOk = (!toYoutube || youtubeReady) && (!toInstagram || instagramReady) && (toYoutube || toInstagram);
+  const canPublish = !!uploadId && !!versions && selectionOk && !busy && (when === "now" || !!scheduledAt);
 
   return (
     <div>
@@ -154,12 +171,15 @@ export function NewPostForm({
           {tab === "YOUTUBE" && (
             <div>
               <label style={label}>
+                <input type="checkbox" checked={toYoutube} disabled={accounts.YOUTUBE.length === 0} onChange={(e) => setToYoutube(e.target.checked)} /> Publish to YouTube
+              </label>
+              <label style={label}>
                 Channel{" "}
-                {accounts.length === 0 ? (
+                {accounts.YOUTUBE.length === 0 ? (
                   <a href="/accounts">Connect a YouTube account first</a>
                 ) : (
                   <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-                    {accounts.map((a) => (
+                    {accounts.YOUTUBE.map((a) => (
                       <option key={a.id} value={a.id}>
                         {a.displayName}
                       </option>
@@ -203,21 +223,59 @@ export function NewPostForm({
             </div>
           )}
 
-          {(tab === "INSTAGRAM" || tab === "TIKTOK") && (
+          {tab === "INSTAGRAM" && (
+            <div>
+              <label style={label}>
+                <input type="checkbox" checked={toInstagram} disabled={accounts.INSTAGRAM.length === 0} onChange={(e) => setToInstagram(e.target.checked)} /> Publish to Instagram as a Reel
+              </label>
+              <label style={label}>
+                Account{" "}
+                {accounts.INSTAGRAM.length === 0 ? (
+                  <a href="/accounts">Connect an Instagram account first</a>
+                ) : (
+                  <select value={igAccountId} onChange={(e) => setIgAccountId(e.target.value)}>
+                    {accounts.INSTAGRAM.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.displayName}
+                        {a.problem ? " (login needs reconnecting)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </label>
+              {accounts.INSTAGRAM.find((a) => a.id === igAccountId)?.problem && (
+                <p role="alert" style={{ color: "crimson" }}>
+                  <small>{accounts.INSTAGRAM.find((a) => a.id === igAccountId)?.problem} Reconnect it on the Accounts page.</small>
+                </p>
+              )}
+              <p>
+                <small>
+                  Reels: MP4 or MOV up to 300 MB, 3 seconds to 15 minutes, 9:16 recommended, index (moov) at the start of the file. The
+                  hashtags go inside the caption.
+                </small>
+              </p>
+              <label style={label}>
+                Caption <Counter value={versions.INSTAGRAM.caption} max={LIMITS.instagram.caption} />
+                <textarea style={box} rows={6} value={versions.INSTAGRAM.caption} onChange={(e) => patch("INSTAGRAM", { caption: e.target.value })} />
+              </label>
+            </div>
+          )}
+
+          {tab === "TIKTOK" && (
             <div>
               <p>
                 <small>Publishing to this platform is not available yet. You can still preview the adapted text.</small>
               </p>
               <label style={label}>
-                Caption <Counter value={versions[tab].caption} max={tab === "INSTAGRAM" ? LIMITS.instagram.caption : LIMITS.tiktok.caption} />
-                <textarea style={box} rows={5} value={versions[tab].caption} onChange={(e) => patch(tab, { caption: e.target.value })} />
+                Caption <Counter value={versions.TIKTOK.caption} max={LIMITS.tiktok.caption} />
+                <textarea style={box} rows={5} value={versions.TIKTOK.caption} onChange={(e) => patch("TIKTOK", { caption: e.target.value })} />
               </label>
               <label style={label}>
                 Hashtags
                 <input
                   style={box}
-                  value={formatHashtags(versions[tab].hashtags)}
-                  onChange={(e) => patch(tab, { hashtags: parseHashtags(e.target.value) })}
+                  value={formatHashtags(versions.TIKTOK.hashtags)}
+                  onChange={(e) => patch("TIKTOK", { hashtags: parseHashtags(e.target.value) })}
                 />
               </label>
             </div>
