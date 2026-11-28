@@ -42,11 +42,9 @@ model PlatformAccount {
   refreshTokenEnc  String?
   expiresAt        DateTime?
   scopes           String[]
-  /// Instagram only: when the long-lived token was last issued or refreshed.
-  tokenRefreshedAt DateTime?
-  /// Last token refresh failure, shown on the accounts screen. Cleared on success.
-  refreshError     String?
-  refreshErrorAt   DateTime?
+  /// Last login problem found by the worker (rejected or expired token), shown on the accounts screen. Cleared when the login works again.
+  authError        String?
+  authErrorAt      DateTime?
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
   targets          PostTarget[]

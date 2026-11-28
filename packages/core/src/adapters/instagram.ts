@@ -138,7 +138,15 @@ export function createInstagramAdapter(endpoints: InstagramEndpoints = INSTAGRAM
     }));
   }
 
-  const adapter: PlatformAdapter & { connectAll: typeof connectAll } = {
+  /**
+   * Cheap call that tells whether the stored token still works. Throws PlatformError: `reauth_required`
+   * when Meta rejects the token (removed from the portfolio, expired, revoked), retryable ones when Meta is down.
+   */
+  async function checkToken(accessToken: string): Promise<void> {
+    await assignedAccounts(accessToken);
+  }
+
+  const adapter: PlatformAdapter & { connectAll: typeof connectAll; checkToken: typeof checkToken } = {
     platform: "INSTAGRAM",
 
     getAuthUrl(state: string): string {
@@ -160,6 +168,7 @@ export function createInstagramAdapter(endpoints: InstagramEndpoints = INSTAGRAM
       return (await connectAll(code))[0];
     },
     connectAll,
+    checkToken,
 
     // Implemented in a later step of Phase 2.
     publish: async () => {

@@ -46,12 +46,12 @@ export default async function AccountsPage({
         {instagram.map((a) => (
           <li key={a.id}>
             ● @{a.displayName} <DisconnectButton id={a.id} />
-            {a.expiresAt && (
-              <div style={{ fontSize: 13, opacity: 0.75 }}>Login valid until {a.expiresAt.toISOString().slice(0, 10)} (renewed automatically)</div>
-            )}
-            {a.refreshError && (
+            <div style={{ fontSize: 13, opacity: 0.75 }}>
+              {a.expiresAt ? `Login valid until ${a.expiresAt.toISOString().slice(0, 10)}. It is not renewed automatically.` : "Login does not expire."}
+            </div>
+            {a.authError && (
               <div role="alert" style={{ fontSize: 13, color: "crimson" }}>
-                Could not renew the login: {a.refreshError} Reconnect the account if this keeps happening.
+                {a.authError} Reconnect the account to publish again.
               </div>
             )}
           </li>
@@ -60,7 +60,7 @@ export default async function AccountsPage({
       <p>
         <a href="/api/oauth/instagram/start">{instagram.length ? "Connect another account" : "Connect Instagram"}</a>
       </p>
-      <p style={{ fontSize: 13, opacity: 0.75 }}>Requires an Instagram professional (business or creator) account.</p>
+      <p style={{ fontSize: 13, opacity: 0.75 }}>Requires an Instagram professional (business or creator) account, shared with this app through its business portfolio. One login can connect several accounts.</p>
       <h2>TikTok</h2>
       <p>Coming soon.</p>
     </main>

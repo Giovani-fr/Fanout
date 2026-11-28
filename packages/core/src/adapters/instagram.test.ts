@@ -137,6 +137,18 @@ test("error mapping: wrong account type, rejected login, outages", () => {
   assert.equal(instagramError(429, {}).retryable, true);
 });
 
+test("checkToken: passes for a working token, reports a rejected one as reauth_required", async () => {
+  behavior = () => ({ json: { data: [{ id: "1" }] } });
+  await adapter().checkToken("good");
+  assert.equal(calls[0].auth, "Bearer good");
+
+  behavior = () => ({ status: 400, json: { error: { message: "Error validating access token: The session has been invalidated.", type: "OAuthException", code: 190 } } });
+  await assert.rejects(adapter().checkToken("bad"), (e: { code?: string }) => e.code === "reauth_required");
+
+  behavior = () => ({ status: 503, json: {} });
+  await assert.rejects(adapter().checkToken("x"), (e: { retryable?: boolean }) => e.retryable === true);
+});
+
 test("publishing is not implemented yet", async () => {
   await assert.rejects(adapter().publish({} as never), /not supported yet/);
 });

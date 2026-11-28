@@ -1,6 +1,6 @@
 import { prisma } from "@fanout/core";
 
-/** Warn when a login is this close to expiring (the worker renews it long before that). */
+/** Warn when a login with an end date is this close to it. The app cannot renew it: reconnecting is the fix. */
 const WARN_DAYS = 10;
 
 export interface TokenWarning {
@@ -10,22 +10,23 @@ export interface TokenWarning {
   message: string;
 }
 
-/** Accounts whose login could not be renewed, or is about to expire. Shown on the home screen. */
+/** Accounts whose login was rejected, expired or is about to. Shown on the home screen. */
 export async function tokenWarnings(now = new Date()): Promise<TokenWarning[]> {
   const accounts = await prisma.platformAccount.findMany({
     where: { platform: "INSTAGRAM" },
-    select: { id: true, platform: true, displayName: true, expiresAt: true, refreshError: true },
+    select: { id: true, platform: true, displayName: true, expiresAt: true, authError: true },
   });
   const warnings: TokenWarning[] = [];
   for (const a of accounts) {
+    const warn = (message: string) => warnings.push({ accountId: a.id, platform: a.platform, name: a.displayName, message });
+    // expiresAt is null when the login does not expire (the usual setup).
     const daysLeft = a.expiresAt ? Math.floor((a.expiresAt.getTime() - now.getTime()) / 86_400_000) : null;
     if (daysLeft !== null && daysLeft < 0) {
-      warnings.push({ accountId: a.id, platform: a.platform, name: a.displayName, message: "The login expired. Reconnect the account to publish again." });
-    } else if (a.refreshError) {
-      const tail = daysLeft !== null && daysLeft < WARN_DAYS ? ` The current login expires in ${daysLeft} day(s).` : "";
-      warnings.push({ accountId: a.id, platform: a.platform, name: a.displayName, message: `Could not renew the login: ${a.refreshError}${tail}` });
+      warn("The login expired. Reconnect the account to publish again.");
+    } else if (a.authError) {
+      warn(`${a.authError} Reconnect the account to publish again.`);
     } else if (daysLeft !== null && daysLeft < WARN_DAYS) {
-      warnings.push({ accountId: a.id, platform: a.platform, name: a.displayName, message: `The login expires in ${daysLeft} day(s) and has not been renewed yet.` });
+      warn(`The login expires in ${daysLeft} day(s) and is not renewed automatically. Reconnect the account before then.`);
     }
   }
   return warnings;

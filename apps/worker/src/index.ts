@@ -6,6 +6,7 @@ import {
   decrypt,
   encrypt,
   getAdapter,
+  instagramAdapter,
   redisConnection,
   type PublishJobData,
 } from "@fanout/core";
@@ -13,6 +14,8 @@ import { cleanupAfterPublish, runSweep, type CleanupDeps } from "./cleanup";
 import { prismaCleanupStore } from "./cleanup-store";
 import { processTarget } from "./publish";
 import { prismaStore } from "./store";
+import { checkTokens } from "./token-check";
+import { prismaTokenCheckStore } from "./token-check-store";
 
 const port = Number(process.env.WORKER_HEALTH_PORT ?? 3001);
 const concurrency = Number(process.env.WORKER_CONCURRENCY ?? 2);
@@ -53,6 +56,15 @@ const sweep = () => runSweep(cleanupDeps).catch((e) => console.warn("[cleanup] s
 const firstSweep = setTimeout(sweep, 30_000);
 const sweepTimer = setInterval(sweep, 60 * 60 * 1000);
 
+// Instagram login: nothing to renew, but it stops working if the app is removed from the portfolio.
+// Check twice a day; a rejected login shows up on the accounts screen and the home screen.
+const verifyTokens = () =>
+  checkTokens({ store: prismaTokenCheckStore, check: (t) => instagramAdapter.checkToken(t), decrypt })
+    .then((r) => r.rejected + r.unreachable > 0 && console.log(`[tokens] instagram ok ${r.ok}, rejected ${r.rejected}, unreachable ${r.unreachable}`))
+    .catch((e) => console.warn("[tokens] check failed:", e instanceof Error ? e.message : e));
+const firstCheck = setTimeout(verifyTokens, 45_000);
+const checkTimer = setInterval(verifyTokens, 12 * 60 * 60 * 1000);
+
 // Minimal health endpoint so Docker can tell the worker is alive.
 const server = createServer((req, res) => {
   if (req.url === "/health") {
@@ -68,6 +80,8 @@ server.listen(port, () => console.log(`[worker] ${APP_NAME} worker up (concurren
 async function shutdown() {
   clearTimeout(firstSweep);
   clearInterval(sweepTimer);
+  clearTimeout(firstCheck);
+  clearInterval(checkTimer);
   await worker.close();
   server.close(() => process.exit(0));
 }

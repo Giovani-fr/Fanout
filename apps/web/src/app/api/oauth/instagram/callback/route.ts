@@ -47,9 +47,8 @@ export async function GET(req: NextRequest) {
         refreshTokenEnc: null,
         expiresAt: account.expiresAt,
         scopes: account.scopes,
-        tokenRefreshedAt: new Date(),
-        refreshError: null,
-        refreshErrorAt: null,
+        authError: null,
+        authErrorAt: null,
       };
       await prisma.platformAccount.upsert({
         where: { platform_externalId: { platform: "INSTAGRAM", externalId: account.externalId } },
