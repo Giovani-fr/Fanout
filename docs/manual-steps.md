@@ -39,8 +39,44 @@ Short list of manual steps. The code cannot do these for you. Detailed instructi
 
 This is not needed to publish: the default limit is 100 uploads per day.
 
-## For Phases 2 and 3 (later, not started)
+## Instagram (Phase 2): Meta developer app
 
-- Instagram: a Meta developer app and an Instagram professional account. Requirements to be checked at the start
-  of Phase 2.
-- TikTok: a TikTok developer app. Review rules to be confirmed at the start of Phase 3.
+The app uses **Instagram API with Unified Login** (log in with Instagram, no Facebook Page). In the Meta panel of a
+new app it is the only recommended setup, and it needs the app to be owned by a **business portfolio**.
+Menu names are the ones in Meta's docs of 2026-11-27 and may differ slightly in your panel: tick each step when done.
+
+18. [ ] Have an Instagram **professional** account (Business or Creator). A personal account is refused.
+19. [ ] Create the business portfolio **Fanout Dev** (Meta Business Suite > Settings), or use it if it exists.
+        Meta's Facebook Login for Business page says the app's portfolio "needs to be separate from the business portfolio
+        owned by your business client". Whether that applies when the client is you is not stated: note what the panel accepts.
+20. [ ] In developers.facebook.com, create the app (type **Business**) and make the portfolio **Fanout Dev** its owner.
+        Without a portfolio the tab "API setup with Unified login" does not appear.
+21. [ ] Add the Instagram use case: **Use cases > Manage messaging & content on Instagram > Customize**.
+22. [ ] Make sure the Instagram account belongs to a portfolio you control (the client picks the portfolio at login,
+        and the token belongs to it). Whether a portfolio with one single account works is not stated in the docs.
+23. [ ] **API setup with Unified login > Configure your app > Create new configuration**:
+        - permissions: `instagram_basic` and `instagram_content_publish` (the ad-account permissions in the default
+          list can be removed or skipped);
+        - token type: **System-user access token**, expiration **never** if offered (otherwise note the choice:
+          with 60 days there is no automatic renewal and Fanout will ask you to reconnect);
+        - **Use this configuration**, then set the **Redirect URL** and **Save**.
+24. [ ] Redirect URL. The docs ask for an HTTPS address you control; plain `http://localhost` is tried first:
+        `http://localhost:3000/api/oauth/instagram/callback`. If the panel refuses it, choose between a domain
+        with Caddy (see "Run on a VPS" in the README) and a **named** Cloudflare tunnel (a quick tunnel changes URL on
+        every start, so it does not fit a fixed redirect). Record here what happened: ______
+25. [ ] Copy the **config ID** (it is not a secret) and, from **App settings > Basic**, the **App ID** and **App secret**
+        (the Meta app ones, not an "Instagram app"). In `.env`: `INSTAGRAM_CONFIG_ID`, `META_APP_ID`, `META_APP_SECRET`,
+        `INSTAGRAM_REDIRECT_URI` (identical to the Redirect URL). Then `docker compose up -d`.
+26. [ ] While the app is in **development mode**, give yourself a role on the app and add the Instagram account as an
+        **Instagram Tester** (App roles > Roles > add people > Instagram Testers), then accept the invitation in
+        Instagram on the web (Settings > Apps and websites > Tester invites). Your own account works with Standard
+        Access: no App Review is needed.
+27. [ ] Later, only if you want to take the app **Live** or serve other people's accounts: Business Verification and
+        App Review with Advanced Access (not needed for your own account).
+
+Real test: follow [phase2-real-test.md](phase2-real-test.md). Nothing in Fanout has touched the real Instagram until
+you do it.
+
+## TikTok (Phase 3, later, not started)
+
+- A TikTok developer app. Review rules to be confirmed at the start of Phase 3.

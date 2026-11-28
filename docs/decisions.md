@@ -55,6 +55,37 @@ abandoned uploads.
 The publish logic runs against a simulated adapter and an in-memory store. The YouTube upload protocol runs against
 a local fake HTTP server. Real publishing is a manual check, never an automated test.
 
+## Instagram: Unified Login, not Instagram Login
+The first plan used "Instagram API with Instagram Login" (no Page, `instagram_business_*`). The real Meta panel of a new
+app offers only Unified Login (needs a business portfolio) and the obsolete Facebook Login, so Phase 2 was rewritten
+around Unified Login: a configuration gives a `config_id`, the login URL carries it with no `scope`, and the code is
+exchanged on `graph.facebook.com` with the Meta app ID and secret. One login can share several Instagram accounts, and
+all of them are saved with the same token.
+
+## Instagram: upload with rupload, not a public link
+The resumable upload sends the bytes straight to Meta, so Instagram never downloads the video from us. That removes the
+need for a tunnel and for a public address. `apps/media` (temporary `/media/<token>` links) was built before this was
+known and is kept untouched as plan B until the real test shows whether rupload works. It is not used by anything.
+The token only goes to the host configured as rupload: an upload address returned by Meta on another host is ignored.
+
+## Instagram: check the login, do not renew it
+The system user token has no documented refresh call and by default does not expire. What can happen is that it stops
+working. The worker checks it twice a day with a cheap call and flags the account (`authError`) when Meta rejects it;
+the accounts screen and the home screen then ask to reconnect. A null `expiresAt` means "does not expire". If Meta is
+unreachable nothing is changed.
+
+## Instagram: resume with a saved container
+The container ID is saved on the target (`remoteRef`) right after it is created. A retry asks Meta where that container
+stands: finished, so publish; processing, so wait; interrupted upload, so continue from the bytes received; expired or
+failed, so start a new one; already published, so stop and tell the user (never post twice). If the connection drops
+during `media_publish` the result is "unconfirmed" and is not retried blindly.
+
+## Reels are validated before upload
+Size, extension and the position of `moov` are always checked (no extra software). Codecs, frame rate, resolution,
+duration and audio need `ffprobe`, which is optional (`VIDEO_PROBE=ffprobe`) and off by default because the Docker images
+do not include it. A missing `ffprobe` is a warning, never an error. The check runs when the post is saved (so the reason
+shows on the screen) and again before the first request to Instagram.
+
 ## Docker
 Postgres and Redis are not published on the host, only the web port (`WEB_PORT`). The production override adds
 Caddy for automatic HTTPS and removes the web port mapping.
@@ -62,4 +93,9 @@ Caddy for automatic HTTPS and removes the web port mapping.
 ## Known limits
 - The quota counter in the panel is an estimate: it counts only uploads made through Fanout.
 - Rate limiting of login attempts is in memory and resets when the web container restarts.
-- Instagram and TikTok limits in `packages/core/src/adapt.ts` are placeholders to be re-checked in Phases 2 and 3.
+- The Instagram caption limit (2200) and hashtag limit (30) in `packages/core/src/adapt.ts` come from the old plan and were
+  not re-read in the Phase 2 docs; TikTok's are placeholders for Phase 3.
+- Instagram publishing has never run against the real Instagram. See [phase2-real-test.md](phase2-real-test.md).
+- The Instagram daily post limit is not checked by Fanout (the docs say 50 and 100 in different places).
+- The upload to Instagram is one request for the whole file. A very large file on a slow connection may need a longer
+  timeout than the platform allows; this is to be measured in the real test.

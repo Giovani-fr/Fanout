@@ -6,16 +6,18 @@ You upload the video once and write the title and description once. Fanout build
 (rule-based templates, or the Claude API if you opt in), you review them, and you publish now or schedule it.
 Everything runs on your own machine or VPS and costs nothing by default.
 
-> **Status: Phase 1.** Login, YouTube connection, resumable upload, per-platform text adaptation, a publish queue
-> with retries, scheduling, a status panel and video cleanup are working. Instagram and TikTok are empty adapters
-> and are planned for later phases.
+> **Status: Phase 2 written, not yet tested on the real Instagram.** Login, YouTube publishing, text adaptation, a
+> publish queue with retries, scheduling, a status panel and video cleanup work. Instagram Reels (Unified Login,
+> resumable upload) is implemented and tested against a local fake only: follow
+> [docs/manual-steps.md](docs/manual-steps.md) and [docs/phase2-real-test.md](docs/phase2-real-test.md) for the first real run.
+> TikTok is an empty adapter, planned for Phase 3.
 
 ## How it works
 
 ```
 Browser ──> web (Next.js) ──> PostgreSQL        posts, targets, encrypted OAuth tokens
                  │
-                 └──> Redis (BullMQ queue) ──> worker (Node) ──> platform adapters ──> YouTube API
+                 └──> Redis (BullMQ queue) ──> worker (Node) ──> platform adapters ──> YouTube API, Instagram API
                                                    │
                                           shared volume with the uploaded videos
 ```
@@ -95,6 +97,29 @@ reconnect YouTube every week. To fix it, go to **Google Auth Platform > Audience
 "unverified app" warning once on the consent screen. Check the current wording of this rule in the Google
 Identity documentation.
 
+## Connect Instagram (Reels)
+
+Needs an Instagram **professional** account and a Meta developer app owned by a **business portfolio**. The exact
+clicks (portfolio, use case, configuration and `config_id`, redirect URL, Instagram Tester) are steps 18 to 26 in
+[docs/manual-steps.md](docs/manual-steps.md). Then fill in `.env`:
+
+```
+META_APP_ID=            # App settings > Basic (the Meta app)
+META_APP_SECRET=
+INSTAGRAM_CONFIG_ID=    # from the Unified Login configuration
+INSTAGRAM_REDIRECT_URI=http://localhost:3000/api/oauth/instagram/callback
+```
+
+Run `docker compose up -d`, open **Accounts > Connect Instagram**, choose the account, and tick Instagram on **New post**.
+
+- Reels are MP4 or MOV, up to 300 MB, 3 seconds to 15 minutes, with the index (`moov`) at the start of the file.
+  Fanout checks this when you save the post. Codec, frame rate and resolution are only checked if you install
+  `ffprobe` and set `VIDEO_PROBE=ffprobe`.
+- The video goes straight to Meta (resumable upload): no public link or tunnel is needed. If the upload is interrupted,
+  Retry continues from where it stopped.
+- The Instagram login is not renewed by Fanout. It normally does not expire. If Meta rejects it, the Accounts and home
+  screens say so: reconnect the account.
+
 ### Visibility defaults
 
 Fanout always sends the visibility explicitly. The default is **private** (`YOUTUBE_DEFAULT_PRIVACY`), and you can
@@ -125,7 +150,9 @@ Short version (details and sources in [docs/platform-approvals.md](docs/platform
 - **YouTube:** you do **not** need an audit to publish. `videos.insert` costs 1 quota unit and has its own bucket of
   **100 uploads per day**, resetting at midnight Pacific Time. A compliance audit / **quota extension** is only
   needed to **raise** that limit. See [docs/audit-checklist.md](docs/audit-checklist.md).
-- **Instagram:** to be checked in Phase 2 against the current Graph API docs.
+- **Instagram:** for your own account no App Review is needed (Standard Access, you with a role on the app). The app
+  must belong to a business portfolio. Business Verification and App Review only matter to go Live or to serve other
+  people's accounts. Details and contradictions in the docs: [docs/platform-approvals.md](docs/platform-approvals.md).
 - **TikTok:** **to be confirmed in Phase 3.** Do not assume current rules before re-reading the official docs.
 
 ## Security notes
@@ -143,6 +170,7 @@ Short version (details and sources in [docs/platform-approvals.md](docs/platform
 - [docs/audit-checklist.md](docs/audit-checklist.md): checklist and text for the YouTube quota extension form.
 - [docs/manual-steps.md](docs/manual-steps.md): what you must do outside the code.
 - [docs/phase1-run-log.md](docs/phase1-run-log.md): record of the Phase 1 acceptance run.
+- [docs/phase2-real-test.md](docs/phase2-real-test.md): script and open questions for the first real Instagram run.
 
 ## License
 
