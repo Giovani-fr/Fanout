@@ -1,4 +1,4 @@
-// Instagram login tested against a LOCAL fake of the Meta endpoints. Nothing here reaches Instagram.
+// Instagram Unified Login tested against a LOCAL fake of the Meta endpoints. Nothing here reaches Instagram.
 import { test, beforeEach, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
@@ -7,19 +7,16 @@ import { createInstagramAdapter, instagramError, INSTAGRAM_SCOPES } from "./inst
 
 let server: Server;
 let base: string;
-const calls: { method: string; path: string; body: string }[] = [];
-let behavior: (path: string, body: string) => { status?: number; json: unknown } = () => ({ json: {} });
+const calls: { method: string; path: string; auth: string | undefined }[] = [];
+let behavior: (path: string) => { status?: number; json: unknown } = () => ({ json: {} });
 
 before(async () => {
   server = createServer((req, res) => {
-    let body = "";
-    req.on("data", (c) => (body += c));
-    req.on("end", () => {
-      calls.push({ method: req.method ?? "", path: req.url ?? "", body });
-      const out = behavior(req.url ?? "", body);
-      res.writeHead(out.status ?? 200, { "content-type": "application/json" });
-      res.end(JSON.stringify(out.json));
-    });
+    calls.push({ method: req.method ?? "", path: req.url ?? "", auth: req.headers.authorization });
+    const out = behavior(req.url ?? "");
+    res.writeHead(out.status ?? 200, { "content-type": "application/json" });
+    res.end(JSON.stringify(out.json));
+    req.resume();
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -28,111 +25,116 @@ after(() => server.close());
 
 beforeEach(() => {
   calls.length = 0;
-  process.env.INSTAGRAM_APP_ID = "ig-app-id";
-  process.env.INSTAGRAM_APP_SECRET = "ig-app-secret";
+  process.env.META_APP_ID = "meta-app-id";
+  process.env.META_APP_SECRET = "meta-app-secret";
+  process.env.INSTAGRAM_CONFIG_ID = "config-123";
   process.env.INSTAGRAM_REDIRECT_URI = "http://localhost:3000/api/oauth/instagram/callback";
   delete process.env.INSTAGRAM_API_VERSION;
 });
 
-const adapter = () => createInstagramAdapter({ auth: `${base}/authorize`, token: `${base}/oauth/access_token`, graph: base });
+const adapter = () => createInstagramAdapter({ auth: `${base}/dialog/oauth`, graph: base });
 
-test("auth URL carries the Instagram app ID, the two scopes and the state", () => {
+test("login URL carries the Meta app ID, the config_id and the state, and no scope", () => {
   const url = new URL(adapter().getAuthUrl("state123"));
-  assert.equal(url.pathname, "/authorize");
-  assert.equal(url.searchParams.get("client_id"), "ig-app-id");
+  assert.equal(url.pathname, "/dialog/oauth");
+  assert.equal(url.searchParams.get("client_id"), "meta-app-id");
+  assert.equal(url.searchParams.get("config_id"), "config-123");
   assert.equal(url.searchParams.get("response_type"), "code");
   assert.equal(url.searchParams.get("state"), "state123");
   assert.equal(url.searchParams.get("redirect_uri"), process.env.INSTAGRAM_REDIRECT_URI);
-  assert.deepEqual(url.searchParams.get("scope")?.split(","), INSTAGRAM_SCOPES);
+  assert.equal(url.searchParams.has("scope"), false, "config_id replaces scope");
+  assert.equal(url.searchParams.has("client_secret"), false);
 });
 
-test("redirect URI falls back to APP_URL; missing credentials give a readable error", () => {
+test("redirect URI falls back to APP_URL; missing settings give a readable error", () => {
   delete process.env.INSTAGRAM_REDIRECT_URI;
   process.env.APP_URL = "https://fanout.example.com/";
   assert.equal(
     new URL(adapter().getAuthUrl("s")).searchParams.get("redirect_uri"),
     "https://fanout.example.com/api/oauth/instagram/callback",
   );
-  delete process.env.INSTAGRAM_APP_ID;
-  assert.throws(() => adapter().getAuthUrl("s"), /INSTAGRAM_APP_ID/);
+  delete process.env.INSTAGRAM_CONFIG_ID;
+  assert.throws(() => adapter().getAuthUrl("s"), /INSTAGRAM_CONFIG_ID/);
+  process.env.INSTAGRAM_CONFIG_ID = "c";
+  delete process.env.META_APP_ID;
+  assert.throws(() => adapter().getAuthUrl("s"), /META_APP_ID/);
 });
 
 function happyPath(path: string) {
-  if (path.startsWith("/oauth/access_token")) {
-    return { json: { data: [{ access_token: "short-token", user_id: "111", permissions: INSTAGRAM_SCOPES.join(",") }] } };
+  if (path.startsWith("/v27.0/oauth/access_token")) return { json: { access_token: "suat-token", token_type: "bearer" } };
+  if (path.startsWith("/v27.0/me/assigned_instagram_accounts")) {
+    return { json: { data: [{ id: "17841400000000000", username: "my_account" }] } };
   }
-  if (path.startsWith("/access_token")) return { json: { access_token: "long-token", token_type: "bearer", expires_in: 5183944 } };
-  if (path.includes("/me?")) return { json: { data: [{ user_id: "17841400000000000", username: "my_account" }] } };
   return { status: 404, json: {} };
 }
 
-test("connect: code, short token, long-lived token (60 days), account", async () => {
+test("connect: one code exchange, then the accounts shared with the app", async () => {
   behavior = happyPath;
-  const acc = await adapter().connect("the-code#_");
+  const acc = await adapter().connect("the-code");
 
-  assert.equal(acc.accessToken, "long-token");
+  assert.equal(acc.accessToken, "suat-token");
   assert.equal(acc.refreshToken, null);
   assert.equal(acc.externalId, "17841400000000000");
   assert.equal(acc.displayName, "my_account");
-  const days = ((acc.expiresAt?.getTime() ?? 0) - Date.now()) / 86_400_000;
-  assert.ok(days > 59 && days < 61, `expected about 60 days, got ${days}`);
+  assert.equal(acc.expiresAt, null, "no expires_in means the token does not expire");
+  assert.deepEqual(acc.scopes, INSTAGRAM_SCOPES);
 
-  const form = new URLSearchParams(calls[0].body);
-  assert.equal(calls[0].method, "POST");
-  assert.equal(form.get("code"), "the-code", "the #_ suffix is removed");
-  assert.equal(form.get("grant_type"), "authorization_code");
-  assert.equal(form.get("client_secret"), "ig-app-secret");
+  assert.equal(calls.length, 2, "no short-lived to long-lived step");
+  const exchange = new URL(calls[0].path, base);
+  assert.equal(calls[0].method, "GET");
+  assert.equal(exchange.pathname, "/v27.0/oauth/access_token");
+  assert.equal(exchange.searchParams.get("client_id"), "meta-app-id");
+  assert.equal(exchange.searchParams.get("client_secret"), "meta-app-secret");
+  assert.equal(exchange.searchParams.get("code"), "the-code");
+  assert.equal(exchange.searchParams.get("redirect_uri"), process.env.INSTAGRAM_REDIRECT_URI);
 
-  const long = new URL(calls[1].path, base);
-  assert.equal(long.searchParams.get("grant_type"), "ig_exchange_token");
-  assert.equal(long.searchParams.get("access_token"), "short-token");
-  assert.equal(long.searchParams.get("client_secret"), "ig-app-secret");
-
-  assert.ok(calls[2].path.startsWith("/v27.0/me?"), "API version is pinned");
-  assert.equal(new URL(calls[2].path, base).searchParams.get("access_token"), "long-token");
+  const accounts = new URL(calls[1].path, base);
+  assert.equal(accounts.pathname, "/v27.0/me/assigned_instagram_accounts");
+  assert.equal(accounts.searchParams.get("fields"), "id,username");
+  assert.equal(accounts.searchParams.has("access_token"), false, "the token travels in a header, not in the URL");
+  assert.equal(calls[1].auth, "Bearer suat-token");
 });
 
-test("connect also understands the flat (non-array) response shape", async () => {
-  behavior = (path) => {
-    if (path.startsWith("/oauth/access_token")) return { json: { access_token: "s", user_id: 1, permissions: INSTAGRAM_SCOPES } };
-    if (path.startsWith("/access_token")) return { json: { access_token: "l", expires_in: 100 } };
-    return { json: { user_id: "222", username: "flat" } };
-  };
-  const acc = await adapter().connect("c");
-  assert.equal(acc.externalId, "222");
-  assert.equal(acc.displayName, "flat");
-});
-
-test("connect refuses when a permission was not granted", async () => {
+test("connectAll keeps every shared account, all with the same token", async () => {
   behavior = (path) =>
-    path.startsWith("/oauth/access_token")
-      ? { json: { data: [{ access_token: "s", user_id: "1", permissions: "instagram_business_basic" }] } }
-      : { json: {} };
-  await assert.rejects(adapter().connect("c"), (e: { code?: string }) => e.code === "scope_denied");
-  assert.equal(calls.length, 1, "stops before asking for the long-lived token");
+    path.includes("/oauth/access_token")
+      ? { json: { access_token: "suat", expires_in: 5184000 } }
+      : { json: { data: [{ id: "1", username: "a" }, { id: 2, username: "b" }, { id: "3" }] } };
+  const all = await adapter().connectAll("c");
+  assert.deepEqual(all.map((a) => [a.externalId, a.displayName]), [["1", "a"], ["2", "b"], ["3", "3"]]);
+  assert.ok(all.every((a) => a.accessToken === "suat"));
+  const days = ((all[0].expiresAt?.getTime() ?? 0) - Date.now()) / 86_400_000;
+  assert.ok(days > 59 && days < 61, `expected about 60 days, got ${days}`);
+});
+
+test("API version can be overridden", async () => {
+  process.env.INSTAGRAM_API_VERSION = "v30.0";
+  behavior = () => ({ json: { access_token: "t", data: [{ id: "1", username: "u" }] } });
+  await adapter().connect("c");
+  assert.ok(calls.every((c) => c.path.startsWith("/v30.0/")));
+});
+
+test("no shared account gives a clear next step", async () => {
+  behavior = (path) => (path.includes("/oauth/access_token") ? { json: { access_token: "t" } } : { json: { data: [] } });
+  await assert.rejects(adapter().connect("c"), (e: { code?: string; message: string }) => e.code === "no_account" && /business portfolio/.test(e.message));
 });
 
 test("a used or expired code is explained in plain language", async () => {
-  behavior = () => ({ status: 400, json: { error_type: "OAuthException", code: 400, error_message: "Matching code was not found or was already used" } });
+  behavior = () => ({ status: 400, json: { error: { message: "This authorization code has been used.", type: "OAuthException", code: 100 } } });
   await assert.rejects(adapter().connect("c"), (e: { code?: string; message: string }) => e.code === "code_used" && /Start the connection again/.test(e.message));
+  assert.equal(calls.length, 1, "stops at the failed exchange");
 });
 
-test("refresh returns a new 60-day token and keeps no refresh token", async () => {
-  behavior = () => ({ json: { access_token: "renewed", token_type: "bearer", expires_in: 5184000 } });
-  const t = await adapter().refreshToken("old-token");
-  assert.equal(t.accessToken, "renewed");
-  const url = new URL(calls[0].path, base);
-  assert.equal(url.pathname, "/refresh_access_token");
-  assert.equal(url.searchParams.get("grant_type"), "ig_refresh_token");
-  assert.equal(url.searchParams.get("access_token"), "old-token");
-  assert.equal(url.searchParams.has("client_secret"), false);
-});
+test("error mapping: wrong account type, rejected login, outages", () => {
+  const type = instagramError(400, { error: { message: "(#10) Access is denied because the instagram account type is not business or creator.", code: 10 } });
+  assert.equal(type.code, "no_account");
 
-test("error mapping: rejected login is not retryable, outages are", () => {
   const auth = instagramError(400, { error: { message: "Invalid OAuth access token.", type: "OAuthException", code: 190 } });
   assert.equal(auth.code, "reauth_required");
   assert.equal(auth.retryable, false);
+
   assert.equal(instagramError(503, {}).retryable, true);
+  assert.equal(instagramError(429, {}).retryable, true);
 });
 
 test("publishing is not implemented yet", async () => {

@@ -9,7 +9,6 @@ export { refreshYouTubeTokens, revokeYouTubeToken, YOUTUBE_SCOPES, YOUTUBE_CALLB
 export {
   INSTAGRAM_SCOPES,
   INSTAGRAM_CALLBACK_PATH,
-  INSTAGRAM_TOKEN_DAYS,
   instagramAdapter,
   type InstagramEndpoints,
 } from "./instagram";
