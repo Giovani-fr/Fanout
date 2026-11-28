@@ -98,6 +98,8 @@ model PostTarget {
   status       TargetStatus     @default(PENDING)
   progress     Int              @default(0)
   externalId   String?
+  /// Platform-side work in progress (Instagram: the media container). Lets a retry resume instead of uploading again.
+  remoteRef    String?
   url          String?
   errorCode    String?
   errorMessage String?

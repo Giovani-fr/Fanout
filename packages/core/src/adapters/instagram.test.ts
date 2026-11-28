@@ -32,7 +32,7 @@ beforeEach(() => {
   delete process.env.INSTAGRAM_API_VERSION;
 });
 
-const adapter = () => createInstagramAdapter({ auth: `${base}/dialog/oauth`, graph: base });
+const adapter = () => createInstagramAdapter({ auth: `${base}/dialog/oauth`, graph: base, rupload: base });
 
 test("login URL carries the Meta app ID, the config_id and the state, and no scope", () => {
   const url = new URL(adapter().getAuthUrl("state123"));
@@ -147,8 +147,4 @@ test("checkToken: passes for a working token, reports a rejected one as reauth_r
 
   behavior = () => ({ status: 503, json: {} });
   await assert.rejects(adapter().checkToken("x"), (e: { retryable?: boolean }) => e.retryable === true);
-});
-
-test("publishing is not implemented yet", async () => {
-  await assert.rejects(adapter().publish({} as never), /not supported yet/);
 });

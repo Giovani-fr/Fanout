@@ -11,8 +11,11 @@ export interface TargetRecord {
   fields: PublishFields;
   videoPath: string | null;
   videoMime: string | null;
+  /** Work an earlier attempt left on the platform (Instagram container). */
+  remoteRef: string | null;
   account: {
     id: string;
+    externalId: string;
     accessTokenEnc: string | null;
     refreshTokenEnc: string | null;
     expiresAt: Date | null;
@@ -25,6 +28,7 @@ export interface PublishStore {
   /** Atomically moves the target to UPLOADING. False when someone else already holds it or it is done. */
   claim(targetId: string): Promise<boolean>;
   progress(targetId: string, percent: number): Promise<void>;
+  saveRemoteRef(targetId: string, ref: string | null): Promise<void>;
   saveTokens(accountId: string, tokens: { accessTokenEnc: string | null; refreshTokenEnc: string | null; expiresAt: Date | null; scopes: string[] }): Promise<void>;
   markPublished(targetId: string, result: { externalId: string; url: string }): Promise<void>;
   markError(targetId: string, code: string, message: string): Promise<void>;
@@ -87,6 +91,9 @@ export async function processTarget(
       tokens,
       videoPath: target.videoPath,
       fields: { ...target.fields, mimeType: target.videoMime ?? undefined },
+      accountExternalId: account.externalId,
+      remoteRef: target.remoteRef,
+      onRemoteRef: (ref) => store.saveRemoteRef(targetId, ref),
       onProgress: (pct) => {
         // Write at most every 5% to keep the database quiet.
         if (pct === 100 || pct - lastReported >= 5) {

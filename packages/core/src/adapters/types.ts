@@ -31,6 +31,15 @@ export interface PublishInput {
   fields: PublishFields;
   /** Progress callback, 0-100. */
   onProgress?: (percent: number) => void;
+  /** The account's ID on the platform (for Instagram, the Instagram user ID). */
+  accountExternalId?: string;
+  /**
+   * Reference saved by an earlier attempt of this same target (Instagram: the media container), so a retry
+   * resumes where it stopped instead of uploading again. Null on the first attempt.
+   */
+  remoteRef?: string | null;
+  /** Persist (or clear, with null) the reference above. Awaited, so it is saved before the next step. */
+  onRemoteRef?: (ref: string | null) => void | Promise<void>;
   /** Called when the platform rotates the access token. */
   onTokens?: (tokens: TokenSet) => void | Promise<void>;
 }

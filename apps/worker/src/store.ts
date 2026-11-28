@@ -17,8 +17,10 @@ export const prismaStore: PublishStore = {
       fields: t.fields as TargetRecord["fields"],
       videoPath: t.post.videoDeletedAt ? null : t.post.videoPath,
       videoMime: t.post.videoMime,
+      remoteRef: t.remoteRef,
       account: t.account && {
         id: t.account.id,
+        externalId: t.account.externalId,
         accessTokenEnc: t.account.accessTokenEnc,
         refreshTokenEnc: t.account.refreshTokenEnc,
         expiresAt: t.account.expiresAt,
@@ -42,6 +44,10 @@ export const prismaStore: PublishStore = {
 
   async progress(id, percent) {
     await prisma.postTarget.update({ where: { id }, data: { progress: percent } });
+  },
+
+  async saveRemoteRef(id, ref) {
+    await prisma.postTarget.update({ where: { id }, data: { remoteRef: ref } });
   },
 
   async saveTokens(accountId, t) {

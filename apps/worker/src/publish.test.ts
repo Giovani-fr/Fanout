@@ -15,7 +15,8 @@ function setup(overrides: Partial<TargetRecord> = {}, publish: (i: PublishInput)
     fields: { title: "Recipe tutorial" },
     videoPath: "/data/uploads/videos/v.mp4",
     videoMime: "video/mp4",
-    account: { id: "a1", accessTokenEnc: "enc:old", refreshTokenEnc: "enc:refresh", expiresAt: new Date(0), scopes: [] },
+    remoteRef: null,
+    account: { id: "a1", externalId: "acc-ext-1", accessTokenEnc: "enc:old", refreshTokenEnc: "enc:refresh", expiresAt: new Date(0), scopes: [] },
     ...overrides,
   };
   const log: string[] = [];
@@ -25,6 +26,7 @@ function setup(overrides: Partial<TargetRecord> = {}, publish: (i: PublishInput)
     load: async () => target,
     claim: async () => (claimed ? false : (claimed = true)),
     progress: async (_id, p) => void log.push(`progress:${p}`),
+    saveRemoteRef: async (_id, ref) => void log.push(`ref:${ref}`),
     saveTokens: async (_a, t) => void saved.push(t),
     markPublished: async (_id, r) => void log.push(`published:${r.url}`),
     markError: async (_id, code, msg) => void log.push(`error:${code}:${msg}`),
@@ -137,4 +139,18 @@ test("missing video or account fail without calling the adapter", async () => {
   await processTarget("t1", noAccount.deps, { isLastAttempt: false });
   assert.ok(noAccount.log.some((l) => l.startsWith("error:no_account")));
   assert.equal(called, false);
+});
+
+test("passes the account ID and the saved reference to the adapter, and saves new references before going on", async () => {
+  let seen: PublishInput | undefined;
+  const { deps, log } = setup({ remoteRef: "container-1" }, async (i) => {
+    seen = i;
+    await i.onRemoteRef?.("container-2");
+    log.push("after-ref");
+    return { externalId: "x", url: "u" };
+  });
+  await processTarget("t1", deps, { isLastAttempt: false });
+  assert.equal(seen?.accountExternalId, "acc-ext-1");
+  assert.equal(seen?.remoteRef, "container-1");
+  assert.deepEqual(log.filter((l) => l.startsWith("ref:") || l === "after-ref"), ["ref:container-2", "after-ref"]);
 });
