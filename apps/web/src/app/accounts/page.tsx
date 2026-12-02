@@ -12,6 +12,7 @@ export default async function AccountsPage({
   const accounts = await prisma.platformAccount.findMany({ orderBy: { createdAt: "asc" } });
   const youtube = accounts.filter((a) => a.platform === "YOUTUBE");
   const instagram = accounts.filter((a) => a.platform === "INSTAGRAM");
+  const tiktok = accounts.filter((a) => a.platform === "TIKTOK");
 
   return (
     <main style={{ padding: 32, maxWidth: 640 }}>
@@ -62,7 +63,23 @@ export default async function AccountsPage({
       </p>
       <p style={{ fontSize: 13, opacity: 0.75 }}>Requires an Instagram professional (business or creator) account, shared with this app through its business portfolio. One login can connect several accounts.</p>
       <h2>TikTok</h2>
-      <p>Coming soon.</p>
+      {tiktok.length === 0 && <p>No account connected.</p>}
+      <ul>
+        {tiktok.map((a) => (
+          <li key={a.id}>
+            ● {a.displayName} <DisconnectButton id={a.id} />
+            {a.authError && (
+              <div role="alert" style={{ fontSize: 13, color: "crimson" }}>
+                {a.authError} Reconnect the account to publish again.
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p>
+        <a href="/api/oauth/tiktok/start">{tiktok.length ? "Connect another account" : "Connect TikTok"}</a>
+      </p>
+      <p style={{ fontSize: 13, opacity: 0.75 }}>Uses Login Kit v2 and Content Posting API v2. Unaudited apps are limited to private test posts until TikTok audit approval.</p>
     </main>
   );
 }

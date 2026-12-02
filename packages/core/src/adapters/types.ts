@@ -23,6 +23,15 @@ export interface ConnectedAccount extends TokenSet {
   displayName: string;
 }
 
+export interface RefreshedTokens {
+  accessToken: string;
+  expiresAt: Date | null;
+  /** Returned when the platform rotates refresh tokens (e.g. TikTok invalidates the previous one). */
+  refreshToken?: string | null;
+  refreshExpiresAt?: Date | null;
+  scopes?: string[];
+}
+
 export interface PublishInput {
   /** Credentials already decrypted by the caller. */
   tokens: TokenSet;
@@ -79,6 +88,10 @@ export interface PlatformAdapter {
   getAuthUrl(state: string): string;
   /** Step 2 of OAuth: exchange the callback code for tokens and account info. */
   connect(code: string): Promise<ConnectedAccount>;
+  /** Optional: exchange a refresh token for fresh credentials (including a rotated refresh token, if any). */
+  refresh?(refreshToken: string): Promise<RefreshedTokens>;
+  /** Optional: revoke a token at the platform on disconnect (best effort). */
+  revoke?(token: string): Promise<void>;
   publish(input: PublishInput): Promise<PublishResult>;
   status(tokens: TokenSet, externalId: string): Promise<RemoteStatus>;
 }

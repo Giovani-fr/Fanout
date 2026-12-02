@@ -1,6 +1,6 @@
 import type { Platform } from "@prisma/client";
-import { tiktokAdapter } from "./stubs";
 import { instagramAdapter } from "./instagram";
+import { tiktokAdapter } from "./tiktok";
 import { youtubeAdapter } from "./youtube";
 import type { PlatformAdapter } from "./types";
 
@@ -12,6 +12,17 @@ export {
   instagramAdapter,
   type InstagramEndpoints,
 } from "./instagram";
+export {
+  TIKTOK_SCOPES,
+  TIKTOK_CALLBACK_PATH,
+  TIKTOK_ENDPOINTS,
+  createTikTokAdapter,
+  tiktokAdapter,
+  tiktokError,
+  tiktokPublishMode,
+  type TikTokEndpoints,
+  type TikTokPublishMode,
+} from "./tiktok";
 
 const registry: Partial<Record<Platform, PlatformAdapter>> = {
   YOUTUBE: youtubeAdapter,

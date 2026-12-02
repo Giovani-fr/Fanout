@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { decrypt, prisma, revokeYouTubeToken } from "@fanout/core";
+import { decrypt, prisma, revokeYouTubeToken, tiktokAdapter } from "@fanout/core";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +11,12 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
 
   if (account.platform === "YOUTUBE" && account.refreshTokenEnc) {
     await revokeYouTubeToken(decrypt(account.refreshTokenEnc)).catch(() => undefined);
+  }
+  if (account.platform === "TIKTOK") {
+    const tokenEnc = account.accessTokenEnc ?? account.refreshTokenEnc;
+    if (tokenEnc) {
+      await tiktokAdapter.revoke(decrypt(tokenEnc)).catch(() => undefined);
+    }
   }
   await prisma.platformAccount.delete({ where: { id } });
   return NextResponse.json({ ok: true });
