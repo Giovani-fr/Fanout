@@ -15,7 +15,7 @@ Short list of manual steps. The code cannot do these for you. Detailed instructi
 
 ## Before real use
 
-7. [ ] Change the test login password: run `npm run hash-password -- "new password"`, replace the
+7. [x] Change the test login password: run `npm run hash-password -- "new password"`, replace the
        `ADMIN_PASSWORD_HASH` line in `.env` and run `docker compose up -d`.
 8. [ ] Back up `.env`, especially `TOKEN_ENCRYPTION_KEY`, somewhere safe (a password manager). Without it the stored
        tokens cannot be decrypted.
@@ -45,37 +45,42 @@ The app uses **Instagram API with Unified Login** (log in with Instagram, no Fac
 new app it is the only recommended setup, and it needs the app to be owned by a **business portfolio**.
 Menu names are the ones in Meta's docs of 2026-11-27 and may differ slightly in your panel: tick each step when done.
 
-18. [ ] Have an Instagram **professional** account (Business or Creator). A personal account is refused.
-19. [ ] Create the business portfolio **Fanout Dev** (Meta Business Suite > Settings), or use it if it exists.
+18. [x] Have an Instagram **professional** account (Business or Creator). A personal account is refused.
+19. [x] Create the business portfolio **Fanout Dev** (Meta Business Suite > Settings), or use it if it exists.
         Meta's Facebook Login for Business page says the app's portfolio "needs to be separate from the business portfolio
-        owned by your business client". Whether that applies when the client is you is not stated: note what the panel accepts.
-20. [ ] In developers.facebook.com, create the app (type **Business**) and make the portfolio **Fanout Dev** its owner.
+        owned by your business client". Confirmed in practice (2026-12-02): the panel accepted linking the app to the
+        same business portfolio that already holds the Instagram account.
+20. [x] In developers.facebook.com, create the app (type **Business**) and make the portfolio **Fanout Dev** its owner.
         Without a portfolio the tab "API setup with Unified login" does not appear.
-21. [ ] Add the Instagram use case: **Use cases > Manage messaging & content on Instagram > Customize**.
-22. [ ] Make sure the Instagram account belongs to a portfolio you control (the client picks the portfolio at login,
+21. [x] Add the Instagram use case: **Use cases > Manage messaging & content on Instagram > Customize**.
+22. [x] Make sure the Instagram account belongs to a portfolio you control (the client picks the portfolio at login,
         and the token belongs to it). Whether a portfolio with one single account works is not stated in the docs.
-23. [ ] **API setup with Unified login > Configure your app > Create new configuration**:
+23. [x] **API setup with Unified login > Configure your app > Create new configuration**:
         - permissions: `instagram_basic` and `instagram_content_publish` (the ad-account permissions in the default
           list can be removed or skipped);
         - token type: **System-user access token**, expiration **never** if offered (otherwise note the choice:
           with 60 days there is no automatic renewal and Fanout will ask you to reconnect);
         - **Use this configuration**, then set the **Redirect URL** and **Save**.
-24. [ ] Redirect URL. The docs ask for an HTTPS address you control; plain `http://localhost` is tried first:
+24. [x] Redirect URL. The docs ask for an HTTPS address you control; plain `http://localhost` is tried first:
         `http://localhost:3000/api/oauth/instagram/callback`. If the panel refuses it, choose between a domain
         with Caddy (see "Run on a VPS" in the README) and a **named** Cloudflare tunnel (a quick tunnel changes URL on
-        every start, so it does not fit a fixed redirect). Record here what happened: ______
-25. [ ] Copy the **config ID** (it is not a secret) and, from **App settings > Basic**, the **App ID** and **App secret**
+        every start, so it does not fit a fixed redirect). Record here what happened: Meta refused both
+        `http://localhost` and `https://localhost`, requiring an HTTPS URL on a valid domain. A quick Cloudflare tunnel
+        (`cloudflared tunnel --url http://localhost:3000`) worked for the login step itself (opening Fanout via the
+        tunnel URL so the `state` cookie returns on the same host), and can be closed afterward because the system-user
+        token does not expire and uploads go through `rupload`.
+25. [x] Copy the **config ID** (it is not a secret) and, from **App settings > Basic**, the **App ID** and **App secret**
         (the Meta app ones, not an "Instagram app"). In `.env`: `INSTAGRAM_CONFIG_ID`, `META_APP_ID`, `META_APP_SECRET`,
         `INSTAGRAM_REDIRECT_URI` (identical to the Redirect URL). Then `docker compose up -d`.
-26. [ ] While the app is in **development mode**, give yourself a role on the app and add the Instagram account as an
+26. [x] While the app is in **development mode**, give yourself a role on the app and add the Instagram account as an
         **Instagram Tester** (App roles > Roles > add people > Instagram Testers), then accept the invitation in
         Instagram on the web (Settings > Apps and websites > Tester invites). Your own account works with Standard
         Access: no App Review is needed.
 27. [ ] Later, only if you want to take the app **Live** or serve other people's accounts: Business Verification and
         App Review with Advanced Access (not needed for your own account).
 
-Real test: follow [phase2-real-test.md](phase2-real-test.md). Nothing in Fanout has touched the real Instagram until
-you do it.
+Real test: follow [phase2-real-test.md](phase2-real-test.md). Login succeeded on 2026-12-02; first real video publish
+is still pending.
 
 ## TikTok (Phase 3, later, not started)
 
