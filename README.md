@@ -153,7 +153,11 @@ Short version (details and sources in [docs/platform-approvals.md](docs/platform
 - **Instagram:** for your own account no App Review is needed (Standard Access, you with a role on the app). The app
   must belong to a business portfolio. Business Verification and App Review only matter to go Live or to serve other
   people's accounts. Details and contradictions in the docs: [docs/platform-approvals.md](docs/platform-approvals.md).
-- **TikTok:** **to be confirmed in Phase 3.** Do not assume current rules before re-reading the official docs.
+- **TikTok:** **Direct Post** requires passing TikTok's official audit (public Terms of Service and Privacy Policy, demo
+  video, and six mandatory UX guidelines) before posting publicly; unaudited apps are restricted to `SELF_ONLY` on
+  private test accounts. **Inbox/Draft** sends videos to the TikTok mobile app drafts (5 pending shares per 24h, no
+  caption or privacy via API). Details: [docs/platform-approvals.md](docs/platform-approvals.md) and
+  [docs/tiktok-audit-checklist.md](docs/tiktok-audit-checklist.md).
 
 ## Security notes
 
@@ -168,6 +172,7 @@ Short version (details and sources in [docs/platform-approvals.md](docs/platform
 - [docs/decisions.md](docs/decisions.md): architecture decisions and why.
 - [docs/platform-approvals.md](docs/platform-approvals.md): quotas and approvals per platform.
 - [docs/audit-checklist.md](docs/audit-checklist.md): checklist and text for the YouTube quota extension form.
+- [docs/tiktok-audit-checklist.md](docs/tiktok-audit-checklist.md): UX guidelines, scope justification and demo checklist for the TikTok Direct Post audit.
 - [docs/manual-steps.md](docs/manual-steps.md): what you must do outside the code.
 - [docs/phase1-run-log.md](docs/phase1-run-log.md): record of the Phase 1 acceptance run.
 - [docs/phase2-real-test.md](docs/phase2-real-test.md): script and open questions for the first real Instagram run.

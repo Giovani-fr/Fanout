@@ -82,6 +82,23 @@ Menu names are the ones in Meta's docs of 2026-11-27 and may differ slightly in 
 Real test: follow [phase2-real-test.md](phase2-real-test.md). Login succeeded on 2026-12-02; first real video publish
 is still pending.
 
-## TikTok (Phase 3, later, not started)
+## TikTok (Phase 3, planned — docs ready, code not started)
 
-- A TikTok developer app. Review rules to be confirmed at the start of Phase 3.
+The app will use **Login Kit (Web)** and the **Content Posting API v2** (`Direct Post` + optional `Inbox/Draft`, direct
+chunked `FILE_UPLOAD`). Menu names reflect TikTok for Developers docs as of 2026-12-02 and may differ slightly in your
+portal.
+
+28. [ ] Create a **TikTok for Developers** account (`developers.tiktok.com`) and create a new app.
+29. [ ] Add the **Login Kit** (Web) and **Content Posting API** products, requesting only the scopes `user.info.basic`,
+        `video.publish` and `video.upload`.
+30. [ ] Configure the **Redirect URI** under Login Kit (Web). Login Kit for Web requires an absolute `https://` URL and
+        refuses `http://localhost`; locally, use a temporary HTTPS tunnel (such as `cloudflared tunnel --url
+        http://localhost:3000`) only during the login step, or use your VPS domain with Caddy.
+31. [ ] Create a **Sandbox** in the developer portal and add your private TikTok test account as a target user (up to 10
+        test accounts). Sandbox and unaudited apps cannot publish publicly (`SELF_ONLY` on private accounts only).
+32. [ ] Once Phase 3 code is implemented, copy the **Client Key**, **Client Secret** and redirect URI into `.env`
+        (`TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`, `TIKTOK_REDIRECT_URI` — final names to be confirmed when Phase 3
+        is coded) and run `docker compose up -d`.
+33. [ ] Later, when ready to unlock public **Direct Post**: publish a public site (e.g. GitHub Pages) with **Terms of
+        Service** and **Privacy Policy**, record the demo video, and submit the app for TikTok's official audit
+        following [tiktok-audit-checklist.md](tiktok-audit-checklist.md).

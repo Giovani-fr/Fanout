@@ -86,6 +86,22 @@ duration and audio need `ffprobe`, which is optional (`VIDEO_PROBE=ffprobe`) and
 do not include it. A missing `ffprobe` is a warning, never an error. The check runs when the post is saved (so the reason
 shows on the screen) and again before the first request to Instagram.
 
+## TikTok (Phase 3): audit-ready Direct Post plus Inbox fallback
+The goal for TikTok is Direct Post without having to open the mobile app for every video. Because public Direct Post
+requires passing TikTok's official audit, Phase 3 will implement all six mandatory UX guidelines from day one (see
+[tiktok-audit-checklist.md](tiktok-audit-checklist.md)) and also support Inbox/Draft (`video.upload`) as an option or
+fallback. Before audit approval, Direct Post is tested in `SELF_ONLY` mode on a private test account (or via Inbox).
+
+## TikTok (Phase 3): chunked FILE_UPLOAD, not PULL_FROM_URL
+Videos will be uploaded directly in chunks (`PUT` to `upload_url` with `Content-Range`, 5 MB to 64 MB per chunk, last
+chunk up to 128 MB). That avoids domain verification, removes any need for a public video URL, and keeps TikTok
+independent from `apps/media`.
+
+## TikTok (Phase 3): atomic refresh token rotation
+TikTok's `access_token` expires every 24 hours and each refresh rotates the `refresh_token`, invalidating the previous
+one immediately. Every refresh will persist the new encrypted `refresh_token` and `refresh_expires_in` immediately so a
+subsequent job or worker never retries with an invalidated token.
+
 ## Docker
 Postgres and Redis are not published on the host, only the web port (`WEB_PORT`). The production override adds
 Caddy for automatic HTTPS and removes the web port mapping.
@@ -94,7 +110,9 @@ Caddy for automatic HTTPS and removes the web port mapping.
 - The quota counter in the panel is an estimate: it counts only uploads made through Fanout.
 - Rate limiting of login attempts is in memory and resets when the web container restarts.
 - The Instagram caption limit (2200) and hashtag limit (30) in `packages/core/src/adapt.ts` come from the old plan and were
-  not re-read in the Phase 2 docs; TikTok's are placeholders for Phase 3.
+  not re-read in the Phase 2 docs. TikTok's 2200-character caption limit (`post_info.title`, UTF-16) is confirmed in the
+  official docs; the 10-hashtag cap and 150-character `softCaption` in `packages/core/src/adapt.ts` are Fanout editorial
+  conventions because the TikTok API docs do not state a hashtag limit.
 - Instagram publishing has never run against the real Instagram. See [phase2-real-test.md](phase2-real-test.md).
 - The Instagram daily post limit is not checked by Fanout (the docs say 50 and 100 in different places).
 - The upload to Instagram is one request for the whole file. A very large file on a slow connection may need a longer

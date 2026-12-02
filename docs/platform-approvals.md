@@ -65,6 +65,43 @@ posts per day, and whether `permalink` is readable with this login.
 
 ## TikTok
 
-**To be confirmed in Phase 3.** The Content Posting API has historically required an app review/audit before
-posts can be public (unaudited clients are limited to private posts). Do not assume current rules until
-re-checked against the official docs.
+Checked against the official TikTok for Developers docs (`developers.tiktok.com`) on 2026-12-02 (Content Posting API
+v2, Login Kit v2, Sandbox, Direct Post UX Guidelines). Re-read before implementing or submitting for audit.
+
+- **Two posting modes (Content Posting API v2):**
+  - **Direct Post** (`POST /v2/post/publish/video/init/`, scope `video.publish`): publishes directly to the creator's
+    profile with a caption (`post_info.title`, up to 2,200 UTF-16 characters) and `privacy_level`. **Unaudited apps**
+    are restricted to `privacy_level: SELF_ONLY` (`403 unaudited_client_can_only_post_to_private_accounts`), require a
+    private account for testing, and are capped at 5 unique users per 24 hours. To post publicly, **TikTok's official
+    audit is required** (public website with Terms of Service and Privacy Policy, demo video, and compliance with the
+    Direct Post UX Guidelines — see [tiktok-audit-checklist.md](tiktok-audit-checklist.md)).
+  - **Inbox / Draft** (`POST /v2/post/publish/inbox/video/init/`, scope `video.upload`): sends the video to the
+    creator's inbox/drafts in the TikTok mobile app so they can finish posting on their phone. Does not accept a caption
+    or privacy level through the API. Capped at **5 pending shares per 24 hours** (`spam_risk_too_many_pending_share`).
+- **Upload (`FILE_UPLOAD`):** direct chunked upload via `PUT` to the returned `upload_url` with `Content-Range` (avoids
+  `PULL_FROM_URL` and domain verification). Chunk rules: 5 MB to 64 MB per chunk; files under 5 MB are sent as a single
+  chunk (`chunk_size = video_size`); the final chunk absorbs the trailing bytes up to 128 MB, so
+  `total_chunk_count = Math.floor(video_size / chunk_size)`; 1 to 1,000 chunks total; accepted MIME types are
+  `video/mp4`, `video/quicktime` and `video/webm`.
+- **Status polling:** `POST /v2/post/publish/status/fetch/` (rate limit: 30 requests/minute per token). States:
+  `PROCESSING_UPLOAD`, `PROCESSING_DOWNLOAD`, `SEND_TO_USER_INBOX`, `PUBLISH_COMPLETE` and `FAILED` (with `fail_reason`).
+  Note the official API spelling of the public post ID field: `publicaly_available_post_id`.
+- **OAuth v2 (Login Kit):** authorization at `https://www.tiktok.com/v2/auth/authorize/` (uses `client_key`, not
+  `client_id`), token exchange and refresh at `POST https://open.tiktokapis.com/v2/oauth/token/`, revocation at
+  `POST https://open.tiktokapis.com/v2/oauth/revoke/`, and profile lookup at `GET https://open.tiktokapis.com/v2/user/info/`
+  (`user.info.basic`). `access_token` expires in 24 hours; `refresh_token` expires in 365 days (some notes mention 180
+  days — always store the `refresh_expires_in` returned by the API) and uses **mandatory rotation** (each refresh
+  invalidates the previous refresh token and returns a new one).
+- **Redirect URI and Sandbox:** *Login Kit for Web* requires an absolute `https://` redirect URI and does not accept
+  `http://localhost` (locally, use a temporary HTTPS tunnel only during the login flow). *Login Kit for Desktop* accepts
+  `http://127.0.0.1:*/callback/` or `http://localhost:<port>/callback/` with PKCE. The developer portal allows up to 5
+  sandboxes and 10 target test accounts, but Sandbox does not support public posting.
+
+Not stated or conflicting in the docs (to be confirmed in the real test):
+- Maximum file size for `FILE_UPLOAD`: chunking docs mention up to 4 GB, while other sources mention 1 GB (to be
+  confirmed in the real test).
+- Hashtag limit: not stated in the API docs (hashtags count inside the 2,200 UTF-16 character limit of `post_info.title`).
+- Daily post ceiling per account: sources cite ~15/day and ~25/day (not stated as a guaranteed fixed number; handle
+  `429` / `rate_limit_exceeded` and `spam_risk_too_many_posts`).
+- Whether `/v2/post/publish/inbox/video/init/` on an unaudited or Sandbox app works with a public account or also
+  requires a private account (to be confirmed in the real test).
