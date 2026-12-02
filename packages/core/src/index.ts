@@ -8,3 +8,4 @@ export * from "./queue";
 export * from "./quota";
 export * from "./media-token";
 export * from "./video-check";
+export * from "./files";

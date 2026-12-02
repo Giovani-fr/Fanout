@@ -1,5 +1,6 @@
-import { unlink } from "node:fs/promises";
-import path from "node:path";
+import { safeUnlink } from "@fanout/core";
+
+export { safeUnlink };
 
 export type CleanupPolicyName = "NOW" | "AFTER_DAYS" | "NEVER";
 
@@ -36,22 +37,6 @@ export interface CleanupDeps {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** Deletes `file` only if it is inside `root`. A missing file counts as deleted. */
-export async function safeUnlink(file: string, root: string): Promise<boolean> {
-  const resolvedRoot = path.resolve(root);
-  const resolved = path.resolve(file);
-  if (!resolved.startsWith(resolvedRoot + path.sep)) {
-    console.warn(`[cleanup] refusing to delete outside the upload directory: ${file}`);
-    return false;
-  }
-  try {
-    await unlink(resolved);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-  }
-  return true;
-}
 
 export function isDue(post: CleanupPost, now: Date): boolean {
   if (!post.videoPath || post.policy === "NEVER" || !post.allPublished) return false;

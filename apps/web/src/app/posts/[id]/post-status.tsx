@@ -5,10 +5,12 @@ import type { PostView, TargetView } from "@/lib/post-view";
 import { PLATFORM_LABEL, StatusBadge } from "../../status-badge";
 
 const running = (p: PostView) => p.targets.some((t) => t.status === "PENDING" || t.status === "UPLOADING");
+const uploading = (p: PostView) => p.targets.some((t) => t.status === "UPLOADING");
 
 export function PostStatus({ initial }: { initial: PostView }) {
   const [post, setPost] = useState(initial);
   const [msg, setMsg] = useState("");
+  const [deleting, setDeleting] = useState(false);
 
   // Poll every 3 s while any publication is still pending or uploading.
   useEffect(() => {
@@ -27,6 +29,29 @@ export function PostStatus({ initial }: { initial: PostView }) {
     const fresh = await fetch(`/api/posts/${post.id}`);
     if (fresh.ok) setPost(await fresh.json());
   }
+
+  async function removePost() {
+    const confirmed = window.confirm(
+      "Delete this post from Fanout? This only removes the record from Fanout (it does not delete videos already published on platforms) and deletes the local video file if it still exists.",
+    );
+    if (!confirmed) return;
+    setMsg("");
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/posts/${post.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        setMsg((await res.json().catch(() => ({}))).error ?? "Could not delete the post.");
+        setDeleting(false);
+        return;
+      }
+      window.location.href = "/";
+    } catch {
+      setMsg("Could not delete the post.");
+      setDeleting(false);
+    }
+  }
+
+  const isUploading = uploading(post);
 
   return (
     <div>
@@ -69,6 +94,17 @@ export function PostStatus({ initial }: { initial: PostView }) {
         </tbody>
       </table>
       {msg && <p role="alert" style={{ color: "crimson" }}>{msg}</p>}
+      <div style={{ marginTop: 24 }}>
+        <button
+          type="button"
+          onClick={removePost}
+          disabled={deleting || isUploading}
+          title={isUploading ? "Wait until the active upload finishes before deleting." : undefined}
+          style={{ color: "#b3261e", border: "1px solid #b3261e", background: "transparent", padding: "6px 12px", cursor: deleting || isUploading ? "not-allowed" : "pointer" }}
+        >
+          {deleting ? "Deleting..." : "Delete post"}
+        </button>
+      </div>
     </div>
   );
 }
