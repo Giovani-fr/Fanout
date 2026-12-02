@@ -2,7 +2,7 @@ import { loadRecentPosts } from "@/lib/post-view";
 import { youtubeQuotaStatus } from "@/lib/quota-status";
 import { tokenWarnings } from "@/lib/token-warnings";
 import { LogoutButton } from "./logout-button";
-import { StatusBadge } from "./status-badge";
+import { PLATFORM_LABEL, StatusBadge } from "./status-badge";
 
 export const dynamic = "force-dynamic";
 
@@ -15,11 +15,15 @@ export default async function Home() {
         <a href="/posts/new">+ New post</a> · <a href="/accounts">Connected accounts</a> · <LogoutButton />
       </p>
 
-      {warnings.map((w) => (
-        <p key={w.accountId} role="alert" style={{ color: "crimson" }}>
-          Instagram @{w.name}: {w.message} <a href="/accounts">Open accounts</a>
-        </p>
-      ))}
+      {warnings.map((w) => {
+        const label = PLATFORM_LABEL[w.platform as keyof typeof PLATFORM_LABEL] ?? w.platform;
+        const name = w.platform === "INSTAGRAM" ? `@${w.name}` : w.name;
+        return (
+          <p key={w.accountId} role="alert" style={{ color: "crimson" }}>
+            {label} {name}: {w.message} <a href="/accounts">Open accounts</a>
+          </p>
+        );
+      })}
 
       <p>
         <small>

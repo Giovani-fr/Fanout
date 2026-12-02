@@ -6,6 +6,7 @@ import {
   type PublishFields,
   type PublishInput,
   type PublishResult,
+  type RefreshedTokens,
   type RemoteStatus,
   type TokenSet,
 } from "./types";
@@ -320,6 +321,21 @@ export function createYouTubeAdapter(endpoints: YouTubeEndpoints = GOOGLE_ENDPOI
       }
       return { ...tokens, externalId: channel.id, displayName: channel.snippet?.title ?? channel.id };
     },
+
+    async refresh(refreshToken: string): Promise<RefreshedTokens> {
+      const next = await refreshTokens({ accessToken: null, refreshToken, expiresAt: null, scopes: [] });
+      if (!next.accessToken) {
+        throw new PlatformError("oauth_failed", "Google did not return an access token when refreshing.");
+      }
+      return {
+        accessToken: next.accessToken,
+        expiresAt: next.expiresAt,
+        refreshToken: next.refreshToken,
+        ...(next.scopes.length ? { scopes: next.scopes } : {}),
+      };
+    },
+
+    revoke,
 
     publish,
 

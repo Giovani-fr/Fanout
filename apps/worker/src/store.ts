@@ -51,7 +51,14 @@ export const prismaStore: PublishStore = {
   },
 
   async saveTokens(accountId, t) {
-    await prisma.platformAccount.update({ where: { id: accountId }, data: t });
+    await prisma.platformAccount.update({
+      where: { id: accountId },
+      data: { ...t, authError: null, authErrorAt: null },
+    });
+  },
+
+  async saveAuthError(accountId, message, at) {
+    await prisma.platformAccount.update({ where: { id: accountId }, data: { authError: message, authErrorAt: at } });
   },
 
   async markPublished(id, r) {

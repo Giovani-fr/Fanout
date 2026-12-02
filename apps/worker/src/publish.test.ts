@@ -154,3 +154,65 @@ test("passes the account ID and the saved reference to the adapter, and saves ne
   assert.equal(seen?.remoteRef, "container-1");
   assert.deepEqual(log.filter((l) => l.startsWith("ref:") || l === "after-ref"), ["ref:container-2", "after-ref"]);
 });
+
+test("refreshes expired TikTok token via adapter.refresh and persists the rotated refreshToken", async () => {
+  let refreshCalledWith: string | undefined;
+  let publishedToken: string | null | undefined;
+  const authErrors: { accountId: string; message: string }[] = [];
+  const nextExpiry = new Date("2026-11-28T10:00:00Z");
+
+  const { deps, saved } = setup({ platform: "TIKTOK" }, async (i) => {
+    publishedToken = i.tokens.accessToken;
+    return { externalId: "tt-1", url: "https://www.tiktok.com/" };
+  });
+  deps.store.saveAuthError = async (accountId, message) => void authErrors.push({ accountId, message });
+  deps.getAdapter = () =>
+    ({
+      platform: "TIKTOK",
+      refresh: async (ref: string) => {
+        refreshCalledWith = ref;
+        return { accessToken: "tt-fresh-access", refreshToken: "tt-rotated-refresh", expiresAt: nextExpiry, scopes: ["video.publish"] };
+      },
+      publish: async (i: PublishInput) => {
+        publishedToken = i.tokens.accessToken;
+        return { externalId: "tt-1", url: "https://www.tiktok.com/" };
+      },
+    }) as unknown as PlatformAdapter;
+
+  const out = await processTarget("t1", deps, { isLastAttempt: false });
+  assert.deepEqual(out, { type: "published", postId: "p1" });
+  assert.equal(refreshCalledWith, "refresh");
+  assert.equal(publishedToken, "tt-fresh-access");
+  assert.deepEqual(saved, [
+    {
+      accessTokenEnc: "enc:tt-fresh-access",
+      refreshTokenEnc: "enc:tt-rotated-refresh",
+      expiresAt: nextExpiry,
+      scopes: ["video.publish"],
+    },
+  ]);
+  assert.deepEqual(authErrors, []);
+});
+
+test("records authError on the account when adapter.refresh fails with reauth_required", async () => {
+  const authErrors: { accountId: string; message: string; at: Date }[] = [];
+  const { deps, log } = setup({ platform: "TIKTOK" });
+  deps.store.saveAuthError = async (accountId, message, at) => void authErrors.push({ accountId, message, at });
+  deps.getAdapter = () =>
+    ({
+      platform: "TIKTOK",
+      refresh: async () => {
+        throw new PlatformError("reauth_required", "TikTok rejected the stored login. Reconnect the account.");
+      },
+      publish: async () => {
+        throw new Error("should not publish after refresh fails");
+      },
+    }) as unknown as PlatformAdapter;
+
+  const out = await processTarget("t1", deps, { isLastAttempt: false });
+  assert.deepEqual(out, { type: "failed" });
+  assert.equal(authErrors.length, 1);
+  assert.equal(authErrors[0]!.accountId, "a1");
+  assert.match(authErrors[0]!.message, /Reconnect/);
+  assert.ok(log.some((l) => l.startsWith("error:reauth_required:")));
+});

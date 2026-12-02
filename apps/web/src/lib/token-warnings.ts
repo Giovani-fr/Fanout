@@ -13,20 +13,24 @@ export interface TokenWarning {
 /** Accounts whose login was rejected, expired or is about to. Shown on the home screen. */
 export async function tokenWarnings(now = new Date()): Promise<TokenWarning[]> {
   const accounts = await prisma.platformAccount.findMany({
-    where: { platform: "INSTAGRAM" },
+    where: { OR: [{ platform: "INSTAGRAM" }, { authError: { not: null } }] },
     select: { id: true, platform: true, displayName: true, expiresAt: true, authError: true },
   });
   const warnings: TokenWarning[] = [];
   for (const a of accounts) {
     const warn = (message: string) => warnings.push({ accountId: a.id, platform: a.platform, name: a.displayName, message });
-    // expiresAt is null when the login does not expire (the usual setup).
-    const daysLeft = a.expiresAt ? Math.floor((a.expiresAt.getTime() - now.getTime()) / 86_400_000) : null;
-    if (daysLeft !== null && daysLeft < 0) {
-      warn("The login expired. Reconnect the account to publish again.");
+    if (a.platform === "INSTAGRAM") {
+      // expiresAt is null when the login does not expire (the usual setup).
+      const daysLeft = a.expiresAt ? Math.floor((a.expiresAt.getTime() - now.getTime()) / 86_400_000) : null;
+      if (daysLeft !== null && daysLeft < 0) {
+        warn("The login expired. Reconnect the account to publish again.");
+      } else if (a.authError) {
+        warn(`${a.authError} Reconnect the account to publish again.`);
+      } else if (daysLeft !== null && daysLeft < WARN_DAYS) {
+        warn(`The login expires in ${daysLeft} day(s) and is not renewed automatically. Reconnect the account before then.`);
+      }
     } else if (a.authError) {
       warn(`${a.authError} Reconnect the account to publish again.`);
-    } else if (daysLeft !== null && daysLeft < WARN_DAYS) {
-      warn(`The login expires in ${daysLeft} day(s) and is not renewed automatically. Reconnect the account before then.`);
     }
   }
   return warnings;

@@ -30,6 +30,8 @@ export interface PublishStore {
   progress(targetId: string, percent: number): Promise<void>;
   saveRemoteRef(targetId: string, ref: string | null): Promise<void>;
   saveTokens(accountId: string, tokens: { accessTokenEnc: string | null; refreshTokenEnc: string | null; expiresAt: Date | null; scopes: string[] }): Promise<void>;
+  /** Records a login failure on the account so Home and /accounts ask the user to reconnect. */
+  saveAuthError?(accountId: string, message: string, at: Date): Promise<void>;
   markPublished(targetId: string, result: { externalId: string; url: string }): Promise<void>;
   markError(targetId: string, code: string, message: string): Promise<void>;
   /** Back to PENDING with a note explaining that a retry is coming. */
@@ -87,9 +89,34 @@ export async function processTarget(
 
   let lastReported = -1;
   try {
-    const result = await deps.getAdapter(target.platform).publish({
+    const adapter = deps.getAdapter(target.platform);
+    const now = deps.now?.() ?? new Date();
+    const needsRefresh =
+      typeof adapter.refresh === "function" &&
+      (!tokens.accessToken || !tokens.expiresAt || tokens.expiresAt.getTime() - now.getTime() <= 60_000);
+
+    if (needsRefresh) {
+      if (!tokens.refreshToken) {
+        throw new PlatformError("reauth_required", "No refresh token stored. Reconnect the account.");
+      }
+      const refreshed = await adapter.refresh!(tokens.refreshToken);
+      tokens.accessToken = refreshed.accessToken;
+      // Platforms like TikTok rotate refresh tokens on every refresh and invalidate the old one.
+      tokens.refreshToken = refreshed.refreshToken !== undefined ? refreshed.refreshToken : tokens.refreshToken;
+      tokens.expiresAt = refreshed.expiresAt;
+      if (refreshed.scopes?.length) tokens.scopes = refreshed.scopes;
+      await store.saveTokens(account.id, {
+        accessTokenEnc: deps.encrypt(tokens.accessToken),
+        refreshTokenEnc: tokens.refreshToken ? deps.encrypt(tokens.refreshToken) : null,
+        expiresAt: tokens.expiresAt,
+        scopes: tokens.scopes,
+      });
+    }
+
+    const result = await adapter.publish({
       tokens,
       videoPath: target.videoPath,
+      videoMime: target.videoMime,
       fields: { ...target.fields, mimeType: target.videoMime ?? undefined },
       accountExternalId: account.externalId,
       remoteRef: target.remoteRef,
@@ -116,6 +143,10 @@ export async function processTarget(
       err instanceof PlatformError
         ? err
         : new PlatformError("unexpected", `Unexpected error: ${(err as Error)?.message ?? String(err)}`.slice(0, 300), true);
+
+    if (e.code === "reauth_required") {
+      await store.saveAuthError?.(account.id, e.message, deps.now?.() ?? new Date());
+    }
 
     const exhausted = target.attempts + 1 >= MAX_TOTAL_ATTEMPTS;
     if (!e.retryable || exhausted || (!e.retryAt && opts.isLastAttempt)) {

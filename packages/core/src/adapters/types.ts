@@ -37,6 +37,8 @@ export interface PublishInput {
   tokens: TokenSet;
   /** Absolute path of the video file. */
   videoPath: string;
+  /** MIME type of the video file (e.g. video/mp4), when known. */
+  videoMime?: string | null;
   fields: PublishFields;
   /** Progress callback, 0-100. */
   onProgress?: (percent: number) => void;
