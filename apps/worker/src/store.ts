@@ -61,6 +61,13 @@ export const prismaStore: PublishStore = {
     await prisma.platformAccount.update({ where: { id: accountId }, data: { authError: message, authErrorAt: at } });
   },
 
+  async clearAuthError(accountId) {
+    await prisma.platformAccount.updateMany({
+      where: { id: accountId, authError: { not: null } },
+      data: { authError: null, authErrorAt: null },
+    });
+  },
+
   async markPublished(id, r) {
     await prisma.postTarget.update({
       where: { id },

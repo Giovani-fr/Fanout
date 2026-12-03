@@ -32,6 +32,8 @@ export interface PublishStore {
   saveTokens(accountId: string, tokens: { accessTokenEnc: string | null; refreshTokenEnc: string | null; expiresAt: Date | null; scopes: string[] }): Promise<void>;
   /** Records a login failure on the account so Home and /accounts ask the user to reconnect. */
   saveAuthError?(accountId: string, message: string, at: Date): Promise<void>;
+  /** Clears a previously recorded login error on the account once a publish succeeds. */
+  clearAuthError?(accountId: string): Promise<void>;
   markPublished(targetId: string, result: { externalId: string; url: string }): Promise<void>;
   markError(targetId: string, code: string, message: string): Promise<void>;
   /** Back to PENDING with a note explaining that a retry is coming. */
@@ -137,6 +139,7 @@ export async function processTarget(
         }),
     });
     await store.markPublished(targetId, result);
+    await store.clearAuthError?.(account.id);
     return { type: "published", postId: target.postId };
   } catch (err) {
     const e =

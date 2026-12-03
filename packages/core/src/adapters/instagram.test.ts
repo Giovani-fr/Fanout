@@ -132,13 +132,35 @@ test("a used or expired code is explained in plain language", async () => {
   assert.equal(calls.length, 1, "stops at the failed exchange");
 });
 
-test("error mapping: wrong account type, rejected login, outages", () => {
+test("error mapping: wrong account type, rejected login, OAuthException code 100 vs 190, outages", () => {
   const type = instagramError(400, { error: { message: "(#10) Access is denied because the instagram account type is not business or creator.", code: 10 } });
   assert.equal(type.code, "no_account");
 
-  const auth = instagramError(400, { error: { message: "Invalid OAuth access token.", type: "OAuthException", code: 190 } });
-  assert.equal(auth.code, "reauth_required");
-  assert.equal(auth.retryable, false);
+  const auth190 = instagramError(400, { error: { message: "Invalid OAuth access token.", type: "OAuthException", code: 190 } });
+  assert.equal(auth190.code, "reauth_required");
+  assert.equal(auth190.retryable, false);
+
+  const auth401 = instagramError(401, { error: { message: "Unauthorized", code: 999 } });
+  assert.equal(auth401.code, "reauth_required");
+
+  // Meta returns type="OAuthException" for parameter/media errors too (e.g. code 100): must NOT trigger reauth_required.
+  const paramErr = instagramError(400, {
+    error: {
+      message: "Invalid parameter",
+      type: "OAuthException",
+      code: 100,
+      error_subcode: 2207052,
+      error_user_title: "Media download failed",
+      error_user_msg: "Could not download https://demo.trycloudflare.com/media/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    },
+  });
+  assert.equal(paramErr.code, "instagram_error");
+  assert.equal(paramErr.retryable, false);
+  assert.match(paramErr.message, /code 100, subcode 2207052/);
+  assert.match(paramErr.message, /Media download failed/);
+  assert.match(paramErr.message, /Could not download/);
+  assert.match(paramErr.message, /\/media\/<redacted>/);
+  assert.ok(!paramErr.message.includes("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), "must never leak media tokens");
 
   assert.equal(instagramError(503, {}).retryable, true);
   assert.equal(instagramError(429, {}).retryable, true);

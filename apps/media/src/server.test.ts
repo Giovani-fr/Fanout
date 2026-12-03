@@ -144,11 +144,17 @@ test("the optional .mp4 suffix works and a non-video type is served as a plain d
   assert.equal(res.headers.get("content-type"), "application/octet-stream");
 });
 
-test("logs never contain the token", async () => {
+test("logs one short redacted line per /media/* request (200 and 404) and never contains the token", async () => {
+  const start = logs.length;
   const { token } = await grant();
-  await fetch(`${base}/media/${token}`);
-  assert.ok(logs.length > 0);
-  assert.ok(logs.every((l) => !l.includes(token)));
+  const missing = newMediaToken();
+  assert.equal((await fetch(`${base}/media/${token}`)).status, 200);
+  assert.equal((await fetch(`${base}/media/${missing}`)).status, 404);
+  const recent = logs.slice(start);
+  assert.equal(recent.length, 2);
+  assert.match(recent[0]!, /^GET \/media\/<redacted> -> 200 /);
+  assert.match(recent[1]!, /^GET \/media\/<redacted> -> 404$/);
+  assert.ok(logs.every((l) => !l.includes(token) && !l.includes(missing)));
 });
 
 test("isInside", () => {

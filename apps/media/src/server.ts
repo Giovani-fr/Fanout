@@ -51,20 +51,34 @@ export interface MediaServerOptions {
 
 export function createMediaServer({ store, uploadRoot, log = () => undefined }: MediaServerOptions): Server {
   async function handle(req: IncomingMessage, res: ServerResponse) {
-    const match = ROUTE.exec((req.url ?? "").split("?")[0]);
-    if (!match || !MEDIA_TOKEN_RE.test(match[1])) return notFound(res);
+    const pathname = (req.url ?? "").split("?")[0];
+    const isMediaPath = pathname === "/media" || pathname.startsWith("/media/");
+    const method = req.method ?? "?";
+
+    const match = ROUTE.exec(pathname);
+    if (!match || !MEDIA_TOKEN_RE.test(match[1])) {
+      if (isMediaPath) log(`${method} /media/<redacted> -> 404 (invalid)`);
+      return notFound(res);
+    }
 
     if (req.method !== "GET" && req.method !== "HEAD") {
+      log(`${method} /media/<redacted> -> 405`);
       res.writeHead(405, { allow: "GET, HEAD", "cache-control": "no-store" });
       return void res.end();
     }
 
     // Every request counts against the token, HEAD and Range included.
     const grant = await store.consume(match[1]);
-    if (!grant || !isInside(uploadRoot, grant.path)) return notFound(res);
+    if (!grant || !isInside(uploadRoot, grant.path)) {
+      log(`${method} /media/<redacted> -> 404`);
+      return notFound(res);
+    }
 
     const info = await stat(grant.path).catch(() => null);
-    if (!info?.isFile()) return notFound(res);
+    if (!info?.isFile()) {
+      log(`${method} /media/<redacted> -> 404 (missing)`);
+      return notFound(res);
+    }
     const size = info.size;
 
     const range = parseRange(req.headers.range, size);
@@ -77,19 +91,20 @@ export function createMediaServer({ store, uploadRoot, log = () => undefined }: 
 
     if (range === "unsatisfiable") {
       res.writeHead(416, { ...base, "content-range": `bytes */${size}` });
-      log(`${req.method} 416`);
+      log(`${method} /media/<redacted> -> 416 (${size} bytes)`);
       return void res.end();
     }
 
     const partial = range !== "full";
     const start = partial ? range.start : 0;
     const end = partial ? range.end : size - 1;
+    const len = size === 0 ? 0 : end - start + 1;
     res.writeHead(partial ? 206 : 200, {
       ...base,
-      "content-length": size === 0 ? 0 : end - start + 1,
+      "content-length": len,
       ...(partial ? { "content-range": `bytes ${start}-${end}/${size}` } : {}),
     });
-    log(`${req.method} ${partial ? 206 : 200} bytes ${start}-${end}/${size}`);
+    log(`${method} /media/<redacted> -> ${partial ? 206 : 200} (${len} bytes, ${start}-${end}/${size})`);
 
     if (req.method === "HEAD" || size === 0) return void res.end();
     const stream = createReadStream(grant.path, { start, end });

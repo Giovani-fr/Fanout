@@ -44,15 +44,18 @@ function setup(overrides: Partial<TargetRecord> = {}, publish: (i: PublishInput)
   return { deps, log, saved, target };
 }
 
-test("publishes, reports progress and stores the link", async () => {
+test("publishes, reports progress, clears authError and stores the link", async () => {
+  const cleared: string[] = [];
   const { deps, log } = setup({}, async (i) => {
     i.onProgress?.(50);
     i.onProgress?.(100);
     return { externalId: "sim1", url: "https://sim.example/watch/sim1" };
   });
+  deps.store.clearAuthError = async (accountId) => void cleared.push(accountId);
   assert.deepEqual(await processTarget("t1", deps, { isLastAttempt: false }), { type: "published", postId: "p1" });
   assert.ok(log.includes("progress:50"));
   assert.ok(log.includes("published:https://sim.example/watch/sim1"));
+  assert.deepEqual(cleared, ["a1"]);
 });
 
 test("decrypts tokens for the adapter and stores refreshed ones encrypted", async () => {

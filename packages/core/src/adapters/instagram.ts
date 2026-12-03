@@ -168,7 +168,45 @@ interface GraphBody {
     uploading_phase?: { status?: string; bytes_transferred?: number };
     processing_phase?: { status?: string };
   };
-  error?: { message?: string; code?: number; type?: string; error_subcode?: number };
+  error?: {
+    message?: string;
+    code?: number;
+    type?: string;
+    error_subcode?: number;
+    error_user_title?: string;
+    error_user_msg?: string;
+  };
+}
+
+/** Strips temporary media tokens or query tokens if Meta echoes a URL in an error message. */
+function sanitizeMetaText(text: string): string {
+  return text
+    .replace(/\/media\/[A-Za-z0-9_-]{43}(?:\.(?:mp4|mov))?/g, "/media/<redacted>")
+    .replace(/(access_token|client_secret)=[^&\s)]+/gi, "$1=<redacted>");
+}
+
+function formatMetaErrorDetail(err: GraphBody["error"]): string {
+  if (!err) return "";
+  const parts: string[] = [];
+  if (err.code !== undefined) {
+    parts.push(err.error_subcode !== undefined ? `code ${err.code}, subcode ${err.error_subcode}` : `code ${err.code}`);
+  } else if (err.error_subcode !== undefined) {
+    parts.push(`subcode ${err.error_subcode}`);
+  }
+  const userTitle = err.error_user_title?.trim();
+  const userMsg = err.error_user_msg?.trim();
+  const raw = err.message?.trim();
+  if (userTitle && userMsg) {
+    parts.push(`${userTitle}: ${userMsg}`);
+  } else if (userMsg) {
+    parts.push(userMsg);
+  } else if (userTitle) {
+    parts.push(userTitle);
+  }
+  if (raw && raw !== userMsg) {
+    parts.push(raw);
+  }
+  return parts.length ? ` (${sanitizeMetaText(parts.join(" — "))})` : "";
 }
 
 /** Turns a failed Meta response into a PlatformError with a readable message. */
@@ -176,7 +214,7 @@ export function instagramError(status: number, body: unknown): PlatformError {
   const b = (body ?? {}) as GraphBody;
   const err = b.error;
   const raw = err?.message ?? "";
-  const detail = raw ? ` (${raw})` : "";
+  const detail = formatMetaErrorDetail(err);
 
   if (/authorization code (has been used|has expired)|verification code/i.test(raw)) {
     return new PlatformError("code_used", "The Instagram login expired or was already used. Start the connection again.");
@@ -184,7 +222,8 @@ export function instagramError(status: number, body: unknown): PlatformError {
   if (/account type is not business or creator/i.test(raw)) {
     return new PlatformError("no_account", "This Instagram account is not a professional account. Switch it to Business or Creator and connect again.");
   }
-  if (status === 401 || err?.type === "OAuthException") {
+  // Meta also uses type="OAuthException" for parameter errors (e.g. code 100); only 401 or code 190 means invalid login.
+  if (status === 401 || err?.code === 190) {
     return new PlatformError("reauth_required", `Instagram rejected the stored login${detail}. Reconnect the account.`);
   }
   if (status === 429 || status >= 500) {
@@ -362,7 +401,7 @@ export function createInstagramAdapter(endpoints: InstagramEndpoints = INSTAGRAM
     }
     const body = (await res.json().catch(() => ({}))) as UploadBody & GraphBody;
     if (res.ok && body.success !== false && !body.error) return;
-    if (res.status === 401 || body.error?.type === "OAuthException") throw instagramError(res.status, body);
+    if (res.status === 401 || body.error?.code === 190) throw instagramError(res.status, body);
     const retriable = body.debug_info?.retriable ?? (res.status === 429 || res.status >= 500);
     const why = body.debug_info?.message ?? body.message ?? "";
     throw new PlatformError(
