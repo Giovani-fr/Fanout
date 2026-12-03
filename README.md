@@ -6,13 +6,13 @@ You upload the video once and write the title and description once. Fanout build
 (rule-based templates, or the Claude API if you opt in), you review them, and you publish now or schedule it.
 Everything runs on your own machine or VPS and costs nothing by default.
 
-> **Status: Phases 1, 2 and 3 implemented (YouTube validated; Instagram login validated, Reel upload pending; TikTok
-> tested against local fake only).** Login, YouTube publishing, text adaptation, a publish queue with retries,
-> scheduling, post deletion, a status panel and video cleanup work. Instagram Reels (Unified Login, resumable upload)
-> and TikTok (Login Kit v2, chunked `FILE_UPLOAD`, audit-ready Direct Post UX guidelines + Inbox/Draft) are implemented
-> and covered by automated tests against local fakes: follow [docs/manual-steps.md](docs/manual-steps.md),
-> [docs/phase2-real-test.md](docs/phase2-real-test.md) and [docs/phase3-real-test.md](docs/phase3-real-test.md) for the
-> real runs.
+> **Status: Phases 1 (YouTube) and 2 (Instagram Reels) done and validated end-to-end; Phase 3 (TikTok) implemented and
+> tested against a local fake only (awaiting real run).** Login, YouTube publishing, Instagram Reels publishing (Unified
+> Login, hybrid `rupload` + `apps/media` `video_url`, `remoteRef` resume), text adaptation, a publish queue with retries,
+> scheduling, post deletion, a status panel and video cleanup work. TikTok (Login Kit v2, chunked `FILE_UPLOAD`,
+> audit-ready Direct Post UX guidelines + Inbox/Draft) is implemented and covered by automated tests against a local
+> fake: follow [docs/manual-steps.md](docs/manual-steps.md) and [docs/phase3-real-test.md](docs/phase3-real-test.md) for
+> the real run.
 
 ## How it works
 
@@ -186,6 +186,7 @@ Short version (details and sources in [docs/platform-approvals.md](docs/platform
 - [docs/manual-steps.md](docs/manual-steps.md): what you must do outside the code.
 - [docs/phase1-run-log.md](docs/phase1-run-log.md): record of the Phase 1 acceptance run.
 - [docs/phase2-real-test.md](docs/phase2-real-test.md): script and open questions for the first real Instagram run.
+- [docs/phase2-run-log.md](docs/phase2-run-log.md): record of the Phase 2 acceptance run.
 - [docs/phase3-real-test.md](docs/phase3-real-test.md): script and open questions for the first real TikTok run.
 
 ## License

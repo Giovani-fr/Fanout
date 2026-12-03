@@ -2,8 +2,9 @@
 
 Every automated test runs against a local fake. This is the script for the first real run, and the list of things the
 docs did not settle. Step 1 (Unified Login) succeeded on 2026-12-02; on 2026-12-03 a real 78.8 MB upload confirmed
-Meta's synchronous `rupload` failure on larger files, so hybrid mode with Plan B (`apps/media` + `video_url`) was
-enabled. Fill in the remaining rows in the "Result" column as they are verified.
+Meta's synchronous `rupload` failure on larger files, hybrid mode with Plan B (`apps/media` + `video_url`) was enabled,
+and end-to-end Reel publishing (including `remoteRef` resume) succeeded (see [phase2-run-log.md](phase2-run-log.md)).
+Only `#3`, `#7` and `#10` remain open.
 
 Do the steps in [manual-steps.md](manual-steps.md) (18-26) first.
 
@@ -25,14 +26,20 @@ Do the steps in [manual-steps.md](manual-steps.md) (18-26) first.
 | 1 | Does `state` come back on the redirect when the login URL has `config_id`? [yes] | login: "Invalid login state" means no | Yes — returned intact and validated (2026-12-02). |
 | 2 | Is `redirect_uri` accepted in the code exchange? [yes, identical to the login URL] | connect fails with an OAuth error if not | Yes — accepted identical to the login URL (2026-12-02). |
 | 3 | Error text of a used or expired code. The code looks for "authorization code has been used / has expired" or "verification code" [guess] | only changes the message shown | |
-| 4 | Can `permalink` be read with this token? [maybe; if not, the post still counts as published with a generic link] | link shown after publishing | |
+| 4 | Can `permalink` be read with this token? [maybe; if not, the post still counts as published with a generic link] | link shown after publishing | Yes — returned the direct link `https://www.instagram.com/reels/<id>/` (2026-12-03). |
 | 5 | Does `http://localhost` work as the redirect URL? | manual step 24 | No — Meta panel refused both `http://localhost` and `https://localhost`; worked over HTTPS via a temporary tunnel (`trycloudflare.com`) (2026-12-02). |
-| 6 | Token expiry offered by the configuration, and the permissions it really grants | connect, publish | SUAT with "Never" expiration (`expires_in` absent; Fanout showed "Login does not expire."). Effective publish permissions still to be confirmed on the first upload (2026-12-02). |
-| 7 | On resume: `offset` = bytes received and `file_size` = the whole file? [assumed] | retry of an interrupted upload | |
+| 6 | Token expiry offered by the configuration, and the permissions it really grants | connect, publish | SUAT with "Never" expiration (`expires_in` absent; Fanout showed "Login does not expire."). Confirmed end-to-end (2026-12-03): `instagram_basic` + `instagram_content_publish` were sufficient to create the container, poll status, call `media_publish` and read `permalink`. |
+| 7 | On resume: `offset` = bytes received and `file_size` = the whole file? [assumed] | retry of an interrupted small-file `rupload` | |
 | 8 | Can one request carry up to 300 MB? [assumed: the docs show only this] | step 3 above | No — a 78.8 MB MP4 created the container on Graph and streamed to `rupload`, then failed after a prolonged upload with `HTTP 400: Request processing failed` (`ProcessingFailedError`), confirming Meta's synchronous `rupload` timeout on larger files. Plan B (`apps/media` + `video_url`) is now active in hybrid mode (2026-12-03). |
 | 9 | Header scheme: docs mix `Bearer` and `OAuth`. Fanout uses `Bearer` on graph and `OAuth` on rupload | any 400/401 on those calls | `Bearer` on `graph.facebook.com` v27.0 confirmed at login (`/me/assigned_instagram_accounts`) and container creation (`POST /<ig-user>/media`); `OAuth` on `rupload` was accepted by auth (the 78.8 MB test returned `400 ProcessingFailedError`, not `401`) (2026-12-03). |
 | 10 | Daily limit: the docs say 100 in one place and 50 in another. Fanout does not check it, so Meta's answer is what you see | many posts in a day | |
-| 11 | Does a published Reel need `share_to_feed` or other options? Not sent | how it appears on the profile | |
+| 11 | Does a published Reel need `share_to_feed` or other options? Not sent | how it appears on the profile | No — without sending `share_to_feed`, the published Reel appeared in both the main profile grid (feed) and the Reels tab (2026-12-03). |
+
+## Verified `remoteRef` resume (2026-12-03)
+
+End-to-end container resume was also proven during the 78.8 MB `video_url` run: on Retry, the worker queried the saved
+`remoteRef` container, observed `status_code=FINISHED`, skipped re-uploading the 78.8 MB video, called `media_publish`,
+read the `permalink`, and completed without creating a duplicate post.
 
 ## Plan B (active in hybrid mode)
 
