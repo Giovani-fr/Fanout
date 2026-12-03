@@ -8,6 +8,8 @@ export type TargetView = {
   url: string | null;
   errorMessage: string | null;
   publishedAt: string | null;
+  mode?: "direct" | "inbox";
+  caption?: string;
 };
 
 export type PostView = {
@@ -36,15 +38,21 @@ function toView(post: Awaited<ReturnType<typeof prisma.post.findMany<{ include: 
     createdAt: post.createdAt.toISOString(),
     scheduledAt: post.scheduledAt?.toISOString() ?? null,
     videoDeleted: Boolean(post.videoDeletedAt),
-    targets: post.targets.map((t) => ({
-      id: t.id,
-      platform: t.platform,
-      status: t.status,
-      progress: t.progress,
-      url: t.url,
-      errorMessage: t.errorMessage,
-      publishedAt: t.publishedAt?.toISOString() ?? null,
-    })),
+    targets: post.targets.map((t) => {
+      const f = (t.fields && typeof t.fields === "object" ? t.fields : {}) as Record<string, unknown>;
+      const ttMode = t.platform === "TIKTOK" && (f.mode === "inbox" || f.mode === "direct") ? f.mode : undefined;
+      return {
+        id: t.id,
+        platform: t.platform,
+        status: t.status,
+        progress: t.progress,
+        url: t.url,
+        errorMessage: t.errorMessage,
+        publishedAt: t.publishedAt?.toISOString() ?? null,
+        ...(ttMode ? { mode: ttMode } : {}),
+        ...(ttMode === "inbox" && typeof f.caption === "string" ? { caption: f.caption } : {}),
+      };
+    }),
   };
 }
 

@@ -1,12 +1,34 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LIMITS, parseHashtags, formatHashtags, type Privacy, type Versions } from "@fanout/core/adapt";
+import { validateTikTokFields } from "@/lib/tiktok-fields";
 import { UploadField } from "./upload-field";
 
 type Tab = "YOUTUBE" | "INSTAGRAM" | "TIKTOK";
 type Account = { id: string; displayName: string; problem?: string };
-type Accounts = { YOUTUBE: Account[]; INSTAGRAM: Account[] };
+type Accounts = { YOUTUBE: Account[]; INSTAGRAM: Account[]; TIKTOK: Account[] };
+
+interface CreatorInfo {
+  creatorAvatarUrl: string | null;
+  creatorUsername: string | null;
+  creatorNickname: string | null;
+  privacyLevelOptions: string[];
+  commentDisabled: boolean;
+  duetDisabled: boolean;
+  stitchDisabled: boolean;
+  maxVideoPostDurationSec: number | null;
+}
+
+const PRIVACY_LABELS: Record<string, string> = {
+  PUBLIC_TO_EVERYONE: "Public to everyone",
+  MUTUAL_FOLLOW_FRIENDS: "Friends (mutual followers)",
+  FOLLOWER_OF_CREATOR: "Followers",
+  SELF_ONLY: "Only me (private)",
+};
+
+const MUSIC_USAGE_URL = "https://www.tiktok.com/legal/page/global/music-usage-confirmation/en";
+const BRANDED_CONTENT_URL = "https://www.tiktok.com/legal/page/global/bc-policy/en";
 
 const box = { display: "block", width: "100%", padding: 8, boxSizing: "border-box" as const };
 const label = { display: "block", marginTop: 12 };
@@ -19,16 +41,25 @@ function Counter({ value, max }: { value: string; max: number }) {
   );
 }
 
+function formatDuration(sec: number): string {
+  if (sec < 60) return `${sec}s`;
+  const mins = Math.floor(sec / 60);
+  const rem = sec % 60;
+  return rem ? `${sec}s (${mins} min ${rem}s)` : `${sec}s (${mins} min)`;
+}
+
 export function NewPostForm({
   aiAvailable,
   accounts,
   defaultPrivacy,
   defaultCleanup,
+  defaultTikTokMode = "direct",
 }: {
   aiAvailable: boolean;
   accounts: Accounts;
   defaultPrivacy: Privacy;
   defaultCleanup: { policy: "NOW" | "AFTER_DAYS" | "NEVER"; days: number };
+  defaultTikTokMode?: "direct" | "inbox";
 }) {
   const [uploadId, setUploadId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
@@ -41,9 +72,30 @@ export function NewPostForm({
   const [tab, setTab] = useState<Tab>("YOUTUBE");
   const [accountId, setAccountId] = useState(accounts.YOUTUBE[0]?.id ?? "");
   const [igAccountId, setIgAccountId] = useState(accounts.INSTAGRAM[0]?.id ?? "");
+  const [ttAccountId, setTtAccountId] = useState(accounts.TIKTOK[0]?.id ?? "");
   // A platform is published only when it is ticked and has a connected account.
   const [toYoutube, setToYoutube] = useState(accounts.YOUTUBE.length > 0);
   const [toInstagram, setToInstagram] = useState(accounts.INSTAGRAM.length > 0);
+  // TikTok Direct Post requires explicit privacy & consent choices, so start ticked only if TikTok is the sole connected platform.
+  const [toTiktok, setToTiktok] = useState(
+    accounts.YOUTUBE.length === 0 && accounts.INSTAGRAM.length === 0 && accounts.TIKTOK.length > 0,
+  );
+
+  // TikTok state (all defaults follow the 6 mandatory Direct Post UX guidelines).
+  const [ttMode, setTtMode] = useState<"direct" | "inbox">(defaultTikTokMode);
+  const [ttLoading, setTtLoading] = useState(false);
+  const [ttInfo, setTtInfo] = useState<CreatorInfo | null>(null);
+  const [ttInfoError, setTtInfoError] = useState("");
+  const [ttReauthRequired, setTtReauthRequired] = useState(false);
+  const [ttPrivacy, setTtPrivacy] = useState(""); // MUST start empty (no pre-selected privacy level)
+  const [ttAllowComment, setTtAllowComment] = useState(false);
+  const [ttAllowDuet, setTtAllowDuet] = useState(false);
+  const [ttAllowStitch, setTtAllowStitch] = useState(false);
+  const [ttCommercial, setTtCommercial] = useState(false);
+  const [ttBrandOrganic, setTtBrandOrganic] = useState(false);
+  const [ttBrandContent, setTtBrandContent] = useState(false);
+  const [ttConsent, setTtConsent] = useState(false);
+
   const [savedWarnings, setSavedWarnings] = useState<string[]>([]);
   const [ytTags, setYtTags] = useState("");
   const [when, setWhen] = useState<"now" | "schedule">("now");
@@ -53,6 +105,43 @@ export function NewPostForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [savedId, setSavedId] = useState<string | null>(null);
+
+  // Fetch TikTok creator_info whenever TikTok is enabled or the selected TikTok account changes.
+  useEffect(() => {
+    if (!toTiktok || !ttAccountId) return;
+    let cancelled = false;
+    setTtLoading(true);
+    setTtInfo(null);
+    setTtInfoError("");
+    setTtReauthRequired(false);
+    setTtPrivacy("");
+    setTtAllowComment(false);
+    setTtAllowDuet(false);
+    setTtAllowStitch(false);
+
+    fetch(`/api/tiktok/creator-info?accountId=${encodeURIComponent(ttAccountId)}`)
+      .then(async (res) => {
+        const json = await res.json().catch(() => ({}));
+        if (cancelled) return;
+        if (!res.ok) {
+          setTtInfoError(json.error ?? "Could not load TikTok creator info.");
+          setTtReauthRequired(Boolean(json.reauthRequired));
+          setTtLoading(false);
+          return;
+        }
+        setTtInfo(json as CreatorInfo);
+        setTtLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setTtInfoError("Could not reach the server to load TikTok creator info.");
+        setTtLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [toTiktok, ttAccountId]);
 
   async function generate() {
     setError("");
@@ -75,6 +164,26 @@ export function NewPostForm({
     setVersions((v) => (v ? { ...v, [key]: { ...v[key], ...changes } } : v));
   }
 
+  function buildTikTokFields() {
+    const caption = versions?.TIKTOK.caption ?? "";
+    if (ttMode === "inbox") {
+      return { mode: "inbox" as const, caption };
+    }
+    return {
+      mode: "direct" as const,
+      caption,
+      privacyLevel: ttPrivacy,
+      disableComment: !(ttAllowComment && !ttInfo?.commentDisabled),
+      disableDuet: !(ttAllowDuet && !ttInfo?.duetDisabled),
+      disableStitch: !(ttAllowStitch && !ttInfo?.stitchDisabled),
+      commercialDisclosure: ttCommercial,
+      brandOrganicToggle: ttCommercial && ttBrandOrganic,
+      brandContentToggle: ttCommercial && ttBrandContent,
+      consentAccepted: ttConsent,
+      creatorUsername: ttInfo?.creatorUsername ?? undefined,
+    };
+  }
+
   async function publish() {
     if (!versions || !uploadId) return;
     setError("");
@@ -85,6 +194,8 @@ export function NewPostForm({
       targets.YOUTUBE = { accountId, fields: { ...yt, tags: ytTags.split(",").map((t) => t.trim()).filter(Boolean) } };
     }
     if (toInstagram) targets.INSTAGRAM = { accountId: igAccountId, fields: { caption: versions.INSTAGRAM.caption } };
+    if (toTiktok) targets.TIKTOK = { accountId: ttAccountId, fields: buildTikTokFields() };
+
     const res = await fetch("/api/posts", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -121,10 +232,35 @@ export function NewPostForm({
     );
   }
 
+  const tiktokValidation = toTiktok && versions ? validateTikTokFields(buildTikTokFields()) : null;
+  const tiktokDirectLoaded = ttMode !== "direct" || (!!ttInfo && !ttLoading && !ttInfoError);
+  const tiktokValidationError =
+    toTiktok && versions
+      ? !ttAccountId
+        ? "Select a TikTok account."
+        : versions.TIKTOK.caption.length > LIMITS.tiktok.caption
+          ? `TikTok caption: ${LIMITS.tiktok.caption} characters at most.`
+          : !tiktokDirectLoaded
+            ? ttLoading
+              ? "Waiting for TikTok creator info to load..."
+              : ttInfoError || "TikTok creator info could not be loaded."
+            : tiktokValidation && !tiktokValidation.ok
+              ? tiktokValidation.error
+              : ""
+      : "";
+
   const youtubeReady = toYoutube && !!accountId;
   const instagramReady = toInstagram && !!igAccountId && versions !== null && versions.INSTAGRAM.caption.length <= LIMITS.instagram.caption;
-  const selectionOk = (!toYoutube || youtubeReady) && (!toInstagram || instagramReady) && (toYoutube || toInstagram);
+  const tiktokReady = toTiktok && !!ttAccountId && versions !== null && !tiktokValidationError;
+  const selectionOk =
+    (!toYoutube || youtubeReady) &&
+    (!toInstagram || instagramReady) &&
+    (!toTiktok || tiktokReady) &&
+    (toYoutube || toInstagram || toTiktok);
   const canPublish = !!uploadId && !!versions && selectionOk && !busy && (when === "now" || !!scheduledAt);
+
+  const selectedTikTokAccount = accounts.TIKTOK.find((a) => a.id === ttAccountId);
+  const brandedContentActive = ttCommercial && ttBrandContent;
 
   return (
     <div>
@@ -263,21 +399,209 @@ export function NewPostForm({
 
           {tab === "TIKTOK" && (
             <div>
-              <p>
-                <small>Publishing to this platform is not available yet. You can still preview the adapted text.</small>
-              </p>
+              <label style={label}>
+                <input
+                  type="checkbox"
+                  checked={toTiktok}
+                  disabled={accounts.TIKTOK.length === 0}
+                  onChange={(e) => setToTiktok(e.target.checked)}
+                />{" "}
+                Publish to TikTok
+              </label>
+              <label style={label}>
+                Account{" "}
+                {accounts.TIKTOK.length === 0 ? (
+                  <a href="/accounts">Connect a TikTok account first</a>
+                ) : (
+                  <select value={ttAccountId} onChange={(e) => setTtAccountId(e.target.value)}>
+                    {accounts.TIKTOK.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.displayName}
+                        {a.problem ? " (login needs reconnecting)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </label>
+
+              {selectedTikTokAccount?.problem && (
+                <p role="alert" style={{ color: "crimson" }}>
+                  <small>
+                    {selectedTikTokAccount.problem} <a href="/accounts">Reconnect on Accounts</a>
+                  </small>
+                </p>
+              )}
+
+              {toTiktok && ttLoading && (
+                <p>
+                  <small>Loading TikTok creator info...</small>
+                </p>
+              )}
+
+              {toTiktok && ttInfoError && (
+                <p role="alert" style={{ color: "crimson" }}>
+                  <small>
+                    {ttInfoError}{" "}
+                    {ttReauthRequired && <a href="/accounts">Reconnect TikTok</a>}
+                  </small>
+                </p>
+              )}
+
+              {toTiktok && ttInfo && (
+                <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10, padding: 8, border: "1px solid #ddd" }}>
+                  {ttInfo.creatorAvatarUrl && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={ttInfo.creatorAvatarUrl} alt="" width={36} height={36} style={{ borderRadius: "50%" }} />
+                  )}
+                  <div>
+                    <div>
+                      <strong>{ttInfo.creatorNickname || ttInfo.creatorUsername || selectedTikTokAccount?.displayName}</strong>
+                      {ttInfo.creatorUsername && <span> (@{ttInfo.creatorUsername})</span>}
+                    </div>
+                    {ttInfo.maxVideoPostDurationSec !== null && (
+                      <small>Max video duration: {formatDuration(ttInfo.maxVideoPostDurationSec)}</small>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div style={{ marginTop: 12 }}>
+                <label>
+                  <input type="radio" checked={ttMode === "direct"} onChange={() => setTtMode("direct")} /> Direct Post
+                </label>{" "}
+                <label>
+                  <input type="radio" checked={ttMode === "inbox"} onChange={() => setTtMode("inbox")} /> Inbox (Draft)
+                </label>
+              </div>
+
               <label style={label}>
                 Caption <Counter value={versions.TIKTOK.caption} max={LIMITS.tiktok.caption} />
                 <textarea style={box} rows={5} value={versions.TIKTOK.caption} onChange={(e) => patch("TIKTOK", { caption: e.target.value })} />
               </label>
-              <label style={label}>
-                Hashtags
-                <input
-                  style={box}
-                  value={formatHashtags(versions.TIKTOK.hashtags)}
-                  onChange={(e) => patch("TIKTOK", { hashtags: parseHashtags(e.target.value) })}
-                />
-              </label>
+
+              {ttMode === "inbox" ? (
+                <p>
+                  <small>
+                    Inbox mode sends the video to your TikTok app drafts without caption or privacy settings. You can copy the caption above
+                    from the post status page once uploaded.
+                  </small>
+                </p>
+              ) : (
+                toTiktok && (
+                  <div style={{ marginTop: 12 }}>
+                    <label style={label}>
+                      Privacy{" "}
+                      <select value={ttPrivacy} onChange={(e) => setTtPrivacy(e.target.value)} disabled={!ttInfo}>
+                        <option value="">-- Select privacy --</option>
+                        {(ttInfo?.privacyLevelOptions ?? []).map((opt) => (
+                          <option key={opt} value={opt} disabled={brandedContentActive && opt === "SELF_ONLY"}>
+                            {PRIVACY_LABELS[opt] ?? opt}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <fieldset style={{ marginTop: 12, padding: 10, border: "1px solid #ddd" }}>
+                      <legend>Interactions</legend>
+                      <label style={{ display: "block" }}>
+                        <input
+                          type="checkbox"
+                          checked={ttAllowComment && !ttInfo?.commentDisabled}
+                          disabled={!ttInfo || ttInfo.commentDisabled}
+                          onChange={(e) => setTtAllowComment(e.target.checked)}
+                        />{" "}
+                        Allow Comment {ttInfo?.commentDisabled && <small>(disabled in creator settings)</small>}
+                      </label>
+                      <label style={{ display: "block" }}>
+                        <input
+                          type="checkbox"
+                          checked={ttAllowDuet && !ttInfo?.duetDisabled}
+                          disabled={!ttInfo || ttInfo.duetDisabled}
+                          onChange={(e) => setTtAllowDuet(e.target.checked)}
+                        />{" "}
+                        Allow Duet {ttInfo?.duetDisabled && <small>(disabled in creator settings)</small>}
+                      </label>
+                      <label style={{ display: "block" }}>
+                        <input
+                          type="checkbox"
+                          checked={ttAllowStitch && !ttInfo?.stitchDisabled}
+                          disabled={!ttInfo || ttInfo.stitchDisabled}
+                          onChange={(e) => setTtAllowStitch(e.target.checked)}
+                        />{" "}
+                        Allow Stitch {ttInfo?.stitchDisabled && <small>(disabled in creator settings)</small>}
+                      </label>
+                    </fieldset>
+
+                    <fieldset style={{ marginTop: 12, padding: 10, border: "1px solid #ddd" }}>
+                      <legend>Commercial content</legend>
+                      <label style={{ display: "block" }}>
+                        <input
+                          type="checkbox"
+                          checked={ttCommercial}
+                          onChange={(e) => {
+                            const next = e.target.checked;
+                            setTtCommercial(next);
+                            if (!next) {
+                              setTtBrandOrganic(false);
+                              setTtBrandContent(false);
+                            }
+                          }}
+                        />{" "}
+                        Commercial content disclosure (promote yourself, a brand or a third party)
+                      </label>
+                      {ttCommercial && (
+                        <div style={{ marginLeft: 20, marginTop: 6 }}>
+                          <label style={{ display: "block" }}>
+                            <input
+                              type="checkbox"
+                              checked={ttBrandOrganic}
+                              onChange={(e) => setTtBrandOrganic(e.target.checked)}
+                            />{" "}
+                            Your brand <small>(promotes your own business or product)</small>
+                          </label>
+                          <label style={{ display: "block" }}>
+                            <input
+                              type="checkbox"
+                              checked={ttBrandContent}
+                              onChange={(e) => {
+                                const next = e.target.checked;
+                                setTtBrandContent(next);
+                                if (next && ttPrivacy === "SELF_ONLY") setTtPrivacy("");
+                              }}
+                            />{" "}
+                            Branded content <small>(promotes a third party; cannot be private / Only me)</small>
+                          </label>
+                        </div>
+                      )}
+                    </fieldset>
+
+                    <label style={{ display: "block", marginTop: 12 }}>
+                      <input type="checkbox" checked={ttConsent} onChange={(e) => setTtConsent(e.target.checked)} />{" "}
+                      {brandedContentActive ? (
+                        <>
+                          By posting, you agree to TikTok&apos;s{" "}
+                          <a href={BRANDED_CONTENT_URL} target="_blank" rel="noreferrer">
+                            Branded Content Policy
+                          </a>{" "}
+                          and{" "}
+                          <a href={MUSIC_USAGE_URL} target="_blank" rel="noreferrer">
+                            Music Usage Confirmation
+                          </a>
+                          .
+                        </>
+                      ) : (
+                        <>
+                          By posting, you agree to TikTok&apos;s{" "}
+                          <a href={MUSIC_USAGE_URL} target="_blank" rel="noreferrer">
+                            Music Usage Confirmation
+                          </a>
+                          .
+                        </>
+                      )}
+                    </label>
+                  </div>
+                )
+              )}
             </div>
           )}
 
@@ -300,6 +624,12 @@ export function NewPostForm({
               <input type="number" min={1} max={365} value={cleanupDays} onChange={(e) => setCleanupDays(Number(e.target.value))} style={{ width: 70 }} />
             )}
           </label>
+
+          {toTiktok && tiktokValidationError && (
+            <p style={{ color: "darkorange" }}>
+              <small>TikTok: {tiktokValidationError}</small>
+            </p>
+          )}
 
           <p style={{ marginTop: 20 }}>
             <button type="button" onClick={publish} disabled={!canPublish}>

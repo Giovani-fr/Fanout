@@ -11,6 +11,7 @@ export function PostStatus({ initial }: { initial: PostView }) {
   const [post, setPost] = useState(initial);
   const [msg, setMsg] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Poll every 3 s while any publication is still pending or uploading.
   useEffect(() => {
@@ -51,6 +52,16 @@ export function PostStatus({ initial }: { initial: PostView }) {
     }
   }
 
+  async function copyCaption(t: TargetView) {
+    try {
+      await navigator.clipboard.writeText(t.caption ?? "");
+      setCopiedId(t.id);
+      setTimeout(() => setCopiedId((curr) => (curr === t.id ? null : curr)), 2000);
+    } catch {
+      setMsg("Could not copy the caption to clipboard.");
+    }
+  }
+
   const isUploading = uploading(post);
 
   return (
@@ -77,10 +88,20 @@ export function PostStatus({ initial }: { initial: PostView }) {
                 )}
               </td>
               <td>
-                {t.url && (
+                {t.url && !(t.platform === "TIKTOK" && t.mode === "inbox") && (
                   <a href={t.url} target="_blank" rel="noreferrer">
                     Open video
                   </a>
+                )}
+                {t.platform === "TIKTOK" && t.mode === "inbox" && t.status === "PUBLISHED" && (
+                  <div>
+                    <div>
+                      <small>Sent to TikTok inbox (draft). Open the TikTok app to finish publishing.</small>
+                    </div>
+                    <button type="button" onClick={() => copyCaption(t)} style={{ marginTop: 6 }}>
+                      {copiedId === t.id ? "Copied!" : "Copy TikTok caption"}
+                    </button>
+                  </div>
                 )}
                 {t.errorMessage && <div style={{ color: "#b3261e" }}>{t.errorMessage}</div>}
                 {t.status === "ERROR" && !post.videoDeleted && (

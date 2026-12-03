@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { LIMITS } from "@fanout/core/adapt";
+import { validateTikTokFields } from "./tiktok-fields";
 
 export const youtubeFields = z.object({
   title: z.string().trim().min(1, "YouTube title is required.").max(100, "YouTube title: 100 characters at most."),
@@ -14,6 +15,27 @@ export const instagramFields = z.object({
   caption: z.string().max(LIMITS.instagram.caption, `Instagram caption: ${LIMITS.instagram.caption} characters at most.`),
 });
 
+export const tiktokFields = z
+  .object({
+    mode: z.enum(["direct", "inbox"]).default("direct"),
+    caption: z.string().max(LIMITS.tiktok.caption, `TikTok caption: ${LIMITS.tiktok.caption} characters at most.`).default(""),
+    privacyLevel: z.string().optional(),
+    disableComment: z.boolean().optional(),
+    disableDuet: z.boolean().optional(),
+    disableStitch: z.boolean().optional(),
+    commercialDisclosure: z.boolean().optional(),
+    brandOrganicToggle: z.boolean().optional(),
+    brandContentToggle: z.boolean().optional(),
+    consentAccepted: z.boolean().optional(),
+    creatorUsername: z.string().max(100).optional(),
+  })
+  .superRefine((val, ctx) => {
+    const res = validateTikTokFields(val);
+    if (!res.ok) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: res.error });
+    }
+  });
+
 export const createPostSchema = z
   .object({
     uploadId: z.string().min(1, "Upload a video first."),
@@ -23,12 +45,15 @@ export const createPostSchema = z
     scheduledAt: z.string().datetime().nullable().optional(),
     cleanupPolicy: z.enum(["NOW", "AFTER_DAYS", "NEVER"]),
     cleanupAfterDays: z.number().int().min(1).max(365).default(7),
-    // Only platforms with an implemented adapter are accepted.
     targets: z.object({
       YOUTUBE: z.object({ accountId: z.string().min(1), fields: youtubeFields }).optional(),
       INSTAGRAM: z.object({ accountId: z.string().min(1), fields: instagramFields }).optional(),
+      TIKTOK: z.object({ accountId: z.string().min(1), fields: tiktokFields }).optional(),
     }),
   })
-  .refine((d) => d.targets.YOUTUBE || d.targets.INSTAGRAM, { message: "Select at least one platform.", path: ["targets"] });
+  .refine((d) => d.targets.YOUTUBE || d.targets.INSTAGRAM || d.targets.TIKTOK, {
+    message: "Select at least one platform.",
+    path: ["targets"],
+  });
 
 export type CreatePostInput = z.infer<typeof createPostSchema>;

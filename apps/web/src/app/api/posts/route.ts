@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { describeProblems, enqueuePublish, parseHashtags, prisma, validateReelsVideo } from "@fanout/core";
 import { createPostSchema } from "@/lib/post-input";
+import { validateTikTokFields } from "@/lib/tiktok-fields";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,7 @@ export async function POST(req: Request) {
   }
   if (upload.post) return NextResponse.json({ error: "This video already belongs to a post." }, { status: 409 });
 
-  const targets: { platform: "YOUTUBE" | "INSTAGRAM"; accountId: string; fields: object }[] = [];
+  const targets: { platform: "YOUTUBE" | "INSTAGRAM" | "TIKTOK"; accountId: string; fields: object }[] = [];
   const warnings: string[] = [];
 
   if (d.targets.YOUTUBE) {
@@ -37,6 +38,14 @@ export async function POST(req: Request) {
     }
     warnings.push(...(check?.warnings.map((w) => w.message) ?? []));
     targets.push({ platform: "INSTAGRAM", accountId: account.id, fields: d.targets.INSTAGRAM.fields });
+  }
+
+  if (d.targets.TIKTOK) {
+    const account = await prisma.platformAccount.findFirst({ where: { id: d.targets.TIKTOK.accountId, platform: "TIKTOK" } });
+    if (!account) return NextResponse.json({ error: "TikTok account not found. Connect it first." }, { status: 400 });
+    const validated = validateTikTokFields(d.targets.TIKTOK.fields);
+    if (!validated.ok) return NextResponse.json({ error: validated.error }, { status: 400 });
+    targets.push({ platform: "TIKTOK", accountId: account.id, fields: validated.data });
   }
 
   const post = await prisma.post.create({

@@ -1,4 +1,4 @@
-import { isAiEnabled, prisma } from "@fanout/core";
+import { isAiEnabled, prisma, tiktokPublishMode } from "@fanout/core";
 import { defaultCleanup, defaultPrivacy } from "@/lib/config";
 import { NewPostForm } from "./new-post-form";
 
@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 export default async function NewPostPage() {
   const all = await prisma.platformAccount.findMany({
-    where: { platform: { in: ["YOUTUBE", "INSTAGRAM"] } },
+    where: { platform: { in: ["YOUTUBE", "INSTAGRAM", "TIKTOK"] } },
     select: { id: true, platform: true, displayName: true, authError: true },
     orderBy: { createdAt: "asc" },
   });
@@ -16,6 +16,9 @@ export default async function NewPostPage() {
     INSTAGRAM: all
       .filter((a) => a.platform === "INSTAGRAM")
       .map((a) => ({ id: a.id, displayName: `@${a.displayName}`, problem: a.authError ?? undefined })),
+    TIKTOK: all
+      .filter((a) => a.platform === "TIKTOK")
+      .map((a) => ({ id: a.id, displayName: a.displayName, problem: a.authError ?? undefined })),
   };
   return (
     <main style={{ padding: 32, maxWidth: 760 }}>
@@ -23,7 +26,13 @@ export default async function NewPostPage() {
         <a href="/">← Home</a>
       </p>
       <h1>New post</h1>
-      <NewPostForm aiAvailable={isAiEnabled()} accounts={accounts} defaultPrivacy={defaultPrivacy()} defaultCleanup={defaultCleanup()} />
+      <NewPostForm
+        aiAvailable={isAiEnabled()}
+        accounts={accounts}
+        defaultPrivacy={defaultPrivacy()}
+        defaultCleanup={defaultCleanup()}
+        defaultTikTokMode={tiktokPublishMode()}
+      />
     </main>
   );
 }

@@ -23,7 +23,32 @@ test("refuses an Instagram caption over 2200 characters, with a readable message
   assert.match(r.error?.issues[0]?.message ?? "", /2200/);
 });
 
-test("TikTok is not accepted yet: it is dropped, so a TikTok-only post has no platform", () => {
-  const r = createPostSchema.safeParse({ ...base, targets: { TIKTOK: { accountId: "t", fields: {} } } });
-  assert.equal(r.success, false);
+test("accepts TikTok direct and inbox targets and rejects invalid TikTok direct fields", () => {
+  const directOk = createPostSchema.safeParse({
+    ...base,
+    targets: {
+      TIKTOK: {
+        accountId: "t1",
+        fields: { mode: "direct", caption: "hi", privacyLevel: "SELF_ONLY", consentAccepted: true },
+      },
+    },
+  });
+  assert.equal(directOk.success, true);
+
+  const inboxOk = createPostSchema.safeParse({
+    ...base,
+    targets: {
+      TIKTOK: {
+        accountId: "t1",
+        fields: { mode: "inbox", caption: "draft caption" },
+      },
+    },
+  });
+  assert.equal(inboxOk.success, true);
+
+  const missingPrivacy = createPostSchema.safeParse({
+    ...base,
+    targets: { TIKTOK: { accountId: "t1", fields: { mode: "direct", caption: "hi", consentAccepted: true } } },
+  });
+  assert.equal(missingPrivacy.success, false);
 });

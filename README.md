@@ -6,11 +6,13 @@ You upload the video once and write the title and description once. Fanout build
 (rule-based templates, or the Claude API if you opt in), you review them, and you publish now or schedule it.
 Everything runs on your own machine or VPS and costs nothing by default.
 
-> **Status: Phase 2 written, not yet tested on the real Instagram.** Login, YouTube publishing, text adaptation, a
-> publish queue with retries, scheduling, a status panel and video cleanup work. Instagram Reels (Unified Login,
-> resumable upload) is implemented and tested against a local fake only: follow
-> [docs/manual-steps.md](docs/manual-steps.md) and [docs/phase2-real-test.md](docs/phase2-real-test.md) for the first real run.
-> TikTok is an empty adapter, planned for Phase 3.
+> **Status: Phases 1, 2 and 3 implemented (YouTube validated; Instagram login validated, Reel upload pending; TikTok
+> tested against local fake only).** Login, YouTube publishing, text adaptation, a publish queue with retries,
+> scheduling, post deletion, a status panel and video cleanup work. Instagram Reels (Unified Login, resumable upload)
+> and TikTok (Login Kit v2, chunked `FILE_UPLOAD`, audit-ready Direct Post UX guidelines + Inbox/Draft) are implemented
+> and covered by automated tests against local fakes: follow [docs/manual-steps.md](docs/manual-steps.md),
+> [docs/phase2-real-test.md](docs/phase2-real-test.md) and [docs/phase3-real-test.md](docs/phase3-real-test.md) for the
+> real runs.
 
 ## How it works
 
@@ -176,6 +178,7 @@ Short version (details and sources in [docs/platform-approvals.md](docs/platform
 - [docs/manual-steps.md](docs/manual-steps.md): what you must do outside the code.
 - [docs/phase1-run-log.md](docs/phase1-run-log.md): record of the Phase 1 acceptance run.
 - [docs/phase2-real-test.md](docs/phase2-real-test.md): script and open questions for the first real Instagram run.
+- [docs/phase3-real-test.md](docs/phase3-real-test.md): script and open questions for the first real TikTok run.
 
 ## License
 
