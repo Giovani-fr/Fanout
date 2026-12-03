@@ -25,12 +25,14 @@ Browser ──> web (Next.js) ──> PostgreSQL        posts, targets, encrypte
 ```
 
 - **web**: UI and API. Chunked, resumable upload from the browser (5 MB chunks).
-- **worker**: takes jobs from the queue, uploads to the platform with a resumable protocol, retries with backoff,
-  waits for the quota reset when the daily limit is hit, and cleans up video files.
+- **worker**: takes jobs from the queue, uploads to the platform (resumable protocol, or temporary `video_url` for large
+  Instagram Reels), retries with backoff, waits for the quota reset when the daily limit is hit, and cleans up video files.
+- **media**: isolated, read-only service that serves temporary unguessable `/media/<token>` video links backed by Redis
+  (no database access, no secrets from `.env`).
 - **adapters** (`packages/core`): one per platform with `connect`, `publish` and `status`.
 - OAuth tokens are stored encrypted (AES-256-GCM). Secrets live only in `.env`.
 
-Repository layout: `apps/web`, `apps/worker`, `packages/core` (npm workspaces).
+Repository layout: `apps/web`, `apps/worker`, `apps/media`, `packages/core` (npm workspaces).
 
 ## Run locally
 
@@ -48,8 +50,8 @@ Requirements: Docker with Compose, and Node.js 20+ (only to generate the passwor
 
 Notes:
 
-- Only the web app is published on the host (`WEB_PORT`, default 3000). PostgreSQL and Redis are reachable only from
-  the other containers, so they never clash with databases you already run.
+- Only `web` (`WEB_PORT`, default 3000) and loopback-only `media` (`127.0.0.1:3100`) are published on the host.
+  PostgreSQL and Redis are reachable only from the other containers, so they never clash with databases you already run.
 - The database migration runs automatically when the web container starts.
 - Back up the `TOKEN_ENCRYPTION_KEY`: without it the stored tokens are unreadable and you must reconnect accounts.
 
@@ -117,8 +119,14 @@ Run `docker compose up -d`, open **Accounts > Connect Instagram**, choose the ac
 - Reels are MP4 or MOV, up to 300 MB, 3 seconds to 15 minutes, with the index (`moov`) at the start of the file.
   Fanout checks this when you save the post. Codec, frame rate and resolution are only checked if you install
   `ffprobe` and set `VIDEO_PROBE=ffprobe`.
-- The video goes straight to Meta (resumable upload): no public link or tunnel is needed. If the upload is interrupted,
-  Retry continues from where it stopped.
+- **Hybrid upload (`INSTAGRAM_UPLOAD_MODE=auto`):** small videos (up to `INSTAGRAM_RUPLOAD_MAX_MB`, default `15` MB) go
+  straight to Meta via `rupload` (no public URL needed). Because Meta's `rupload` fails larger files with synchronous
+  timeouts (`ProcessingFailedError`), videos above `15` MB automatically use temporary `/media/<token>` links (`video_url`)
+  when `MEDIA_PUBLIC_URL` is configured:
+  - **Local (optional tunnel):** run `cloudflared tunnel --url http://localhost:3100`, paste the `https://...trycloudflare.com`
+    URL into `MEDIA_PUBLIC_URL` in `.env`, and run `docker compose up -d worker`. Only `apps/media` (bound to `127.0.0.1:3100`)
+    is exposed through the tunnel — the admin UI (`web:3000`) stays local.
+  - **VPS with Caddy:** set `MEDIA_PUBLIC_URL=https://your-domain` in `.env`. Caddy already routes `/media/*` to `media:3100`.
 - The Instagram login is not renewed by Fanout. It normally does not expire. If Meta rejects it, the Accounts and home
   screens say so: reconnect the account.
 

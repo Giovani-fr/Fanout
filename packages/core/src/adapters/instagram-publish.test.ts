@@ -6,7 +6,8 @@ import type { AddressInfo } from "node:net";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createInstagramAdapter } from "./instagram";
+import { createInstagramAdapter, createMediaUrlProvider, type InstagramOptions } from "./instagram";
+import { memoryGrantStore } from "../media-token";
 import type { PublishInput } from "./types";
 
 type Call = { method: string; path: string; headers: IncomingHttpHeaders; body: Buffer };
@@ -59,13 +60,16 @@ beforeEach(() => {
   process.env.META_APP_ID = "meta-app-id";
   process.env.META_APP_SECRET = "meta-app-secret";
   delete process.env.INSTAGRAM_API_VERSION;
+  delete process.env.INSTAGRAM_UPLOAD_MODE;
+  delete process.env.INSTAGRAM_RUPLOAD_MAX_MB;
+  delete process.env.MEDIA_PUBLIC_URL;
 });
 
 const sleeps: number[] = [];
-const adapter = (maxPolls = 5) =>
+const adapter = (maxPolls = 5, extra: Partial<InstagramOptions> = {}) =>
   createInstagramAdapter(
     { auth: `${base}/dialog/oauth`, graph: base, rupload: base },
-    { pollIntervalMs: 60_000, maxPolls, sleep: async (ms) => void sleeps.push(ms) },
+    { pollIntervalMs: 60_000, maxPolls, sleep: async (ms) => void sleeps.push(ms), ...extra },
   );
 
 const form = (c: Call) => new URLSearchParams(c.body.toString());
@@ -123,6 +127,7 @@ test("publishes a Reel: container, one rupload request with the bytes, status, m
   const [up] = find("POST", "/ig-api-upload/");
   assert.equal(up.path, "/ig-api-upload/v27.0/C1");
   assert.equal(up.headers.authorization, "OAuth suat-token", "rupload uses the OAuth scheme");
+  assert.equal(up.headers["content-type"], "application/octet-stream", "rupload sends octet-stream content-type");
   assert.equal(up.headers.offset, "0");
   assert.equal(up.headers.file_size, String(videoSize));
   assert.equal(up.body.length, videoSize, "the whole file arrives in one request");
@@ -257,4 +262,136 @@ test("status: published when the media can be read, unknown otherwise", async ()
   assert.equal(await adapter().status({ accessToken: "t" } as never, "M1"), "published");
   assert.equal(await adapter().status({ accessToken: "t" } as never, "NOPE"), "unknown");
   assert.equal(await adapter().status({ accessToken: null } as never, "M1"), "unknown");
+});
+
+test("non-retriable rupload HTTP 400 (ProcessingFailedError) clears remoteRef and hints MEDIA_PUBLIC_URL for large files", async () => {
+  plan({
+    uploadReply: {
+      status: 400,
+      json: { success: false, debug_info: { retriable: false, type: "ProcessingFailedError", message: "Request processing failed" } },
+    },
+  });
+  const refs: (string | null)[] = [];
+  await assert.rejects(
+    adapter(5, { ruploadMaxMb: 0.1 }).publish(input({ onRemoteRef: (r) => void refs.push(r) })),
+    (e: { code?: string; retryable?: boolean; message: string }) =>
+      e.code === "instagram_upload_failed" &&
+      e.retryable === false &&
+      /Request processing failed/.test(e.message) &&
+      /MEDIA_PUBLIC_URL/.test(e.message),
+  );
+  assert.deepEqual(refs, ["C1", null], "dead container reference is cleared so Retry creates a new one");
+});
+
+test("video_url (auto mode above threshold): creates token in store, skips rupload, polls, publishes and revokes token", async () => {
+  plan({ statuses: [{ status_code: "IN_PROGRESS" }, { status_code: "FINISHED" }] });
+  const store = memoryGrantStore();
+  const mediaUrls = createMediaUrlProvider(store, "https://media.example.com");
+  const refs: (string | null)[] = [];
+
+  const result = await adapter(5, { mediaUrls, uploadMode: "auto", ruploadMaxMb: 0.1 }).publish(
+    input({ videoMime: "video/mp4", onRemoteRef: (r) => void refs.push(r) }),
+  );
+
+  assert.deepEqual(result, { externalId: "M1", url: "https://www.instagram.com/reel/abc/" });
+  assert.deepEqual(refs, ["C1"], "container id saved right after creation");
+  assert.equal(find("POST", "/ig-api-upload/").length, 0, "rupload is never called");
+
+  const create = form(containers()[0]);
+  assert.equal(create.get("media_type"), "REELS");
+  assert.equal(create.has("upload_type"), false, "video_url containers do not send upload_type=resumable");
+  const videoUrl = create.get("video_url") ?? "";
+  assert.match(videoUrl, /^https:\/\/media\.example\.com\/media\/[A-Za-z0-9_-]{43}$/);
+  assert.equal(create.get("caption"), "Quick recipe #dinner");
+
+  const token = videoUrl.split("/").pop()!;
+  assert.equal(await store.consume(token), null, "temporary token is revoked once container reaches FINISHED");
+});
+
+test("video_url (url mode): fails clearly without mediaUrls; auto mode below threshold stays on rupload", async () => {
+  plan();
+  await assert.rejects(
+    adapter(5, { uploadMode: "url" }).publish(input()),
+    (e: { code?: string; message: string }) => e.code === "not_configured" && /MEDIA_PUBLIC_URL/.test(e.message),
+  );
+  assert.equal(calls.length, 0);
+
+  const store = memoryGrantStore();
+  const createdTokens: string[] = [];
+  const baseProvider = createMediaUrlProvider(store, "https://media.example.com");
+  const trackedProvider = {
+    async create(g: Parameters<typeof baseProvider.create>[0]) {
+      const res = await baseProvider.create(g);
+      createdTokens.push(res.token);
+      return res;
+    },
+    revoke: (t: string) => baseProvider.revoke(t),
+  };
+
+  await adapter(5, { mediaUrls: trackedProvider, uploadMode: "auto", ruploadMaxMb: 15 }).publish(input());
+  assert.equal(createdTokens.length, 0, "small file in auto mode uses rupload without creating a grant");
+  assert.equal(find("POST", "/ig-api-upload/").length, 1);
+});
+
+test("video_url: POST /media failure and terminal ERROR status revoke the temporary token", async () => {
+  const store = memoryGrantStore();
+  const createdTokens: string[] = [];
+  const baseProvider = createMediaUrlProvider(store, "https://media.example.com");
+  const mediaUrls = {
+    async create(g: Parameters<typeof baseProvider.create>[0]) {
+      const res = await baseProvider.create(g);
+      createdTokens.push(res.token);
+      return res;
+    },
+    revoke: (t: string) => baseProvider.revoke(t),
+  };
+
+  plan({ createReply: { status: 400, json: { error: { message: "Bad video_url" } } } });
+  await assert.rejects(
+    adapter(5, { mediaUrls, uploadMode: "url" }).publish(input()),
+    (e: { code?: string }) => e.code === "instagram_error",
+  );
+  assert.equal(createdTokens.length, 1);
+  assert.equal(await store.consume(createdTokens[0]), null, "token revoked when POST /media fails");
+
+  plan({ statuses: [{ status_code: "ERROR", status: "Error: download failed" }] });
+  await assert.rejects(
+    adapter(5, { mediaUrls, uploadMode: "url" }).publish(input()),
+    (e: { code?: string; retryable?: boolean }) => e.code === "instagram_processing_failed" && !e.retryable,
+  );
+  assert.equal(createdTokens.length, 2);
+  assert.equal(await store.consume(createdTokens[1]), null, "token revoked on terminal ERROR");
+});
+
+test("video_url: processing_timeout preserves token and remoteRef; retry resumes polling without rupload", async () => {
+  const store = memoryGrantStore();
+  const createdTokens: string[] = [];
+  const baseProvider = createMediaUrlProvider(store, "https://media.example.com");
+  const mediaUrls = {
+    async create(g: Parameters<typeof baseProvider.create>[0]) {
+      const res = await baseProvider.create(g);
+      createdTokens.push(res.token);
+      return res;
+    },
+    revoke: (t: string) => baseProvider.revoke(t),
+  };
+
+  plan({ statuses: [{ status_code: "IN_PROGRESS" }] });
+  const refs: (string | null)[] = [];
+  await assert.rejects(
+    adapter(2, { mediaUrls, uploadMode: "url" }).publish(input({ onRemoteRef: (r) => void refs.push(r) })),
+    (e: { code?: string; retryable?: boolean }) => e.code === "processing_timeout" && e.retryable === true,
+  );
+  assert.deepEqual(refs, ["C1"], "remoteRef is kept for retry");
+  assert.equal(createdTokens.length, 1);
+  assert.ok(await store.consume(createdTokens[0]), "token stays active because Meta may still be downloading");
+
+  // Retry with the saved remoteRef: Meta reports IN_PROGRESS without uploading_phase -> poll directly, never call rupload.
+  calls.length = 0;
+  plan({ statuses: [{ status_code: "IN_PROGRESS" }, { status_code: "FINISHED" }] });
+  const result = await adapter(5, { mediaUrls, uploadMode: "url" }).publish(input({ remoteRef: "C1" }));
+  assert.deepEqual(result, { externalId: "M1", url: "https://www.instagram.com/reel/abc/" });
+  assert.equal(containers().length, 0, "reused existing container");
+  assert.equal(find("POST", "/ig-api-upload/").length, 0, "did not attempt rupload on a video_url container");
+  assert.equal(createdTokens.length, 1, "did not create a second token");
 });

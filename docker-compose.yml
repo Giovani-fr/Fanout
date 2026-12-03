@@ -51,7 +51,8 @@ services:
     restart: unless-stopped
 
   # Serves temporary video links (/media/<token>) and nothing else. It gets NO secrets from .env,
-  # has no database access, mounts the videos read-only and publishes no port on the host.
+  # has no database access, mounts the videos read-only and binds only to loopback on the host
+  # (so a local tunnel like `cloudflared tunnel --url http://localhost:3100` reaches only this service).
   media:
     build:
       context: .
@@ -59,7 +60,9 @@ services:
     environment:
       REDIS_URL: ${REDIS_URL}
       UPLOAD_DIR: ${UPLOAD_DIR:-/data/uploads}
-      MEDIA_PORT: ${MEDIA_PORT:-3100}
+      MEDIA_PORT: 3100
+    ports:
+      - "127.0.0.1:${MEDIA_PORT:-3100}:3100"
     volumes:
       - uploads:/data/uploads:ro
     depends_on:

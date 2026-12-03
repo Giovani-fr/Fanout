@@ -68,7 +68,8 @@ Menu names are the ones in Meta's docs of 2026-11-27 and may differ slightly in 
         `http://localhost` and `https://localhost`, requiring an HTTPS URL on a valid domain. A quick Cloudflare tunnel
         (`cloudflared tunnel --url http://localhost:3000`) worked for the login step itself (opening Fanout via the
         tunnel URL so the `state` cookie returns on the same host), and can be closed afterward because the system-user
-        token does not expire and uploads go through `rupload`.
+        token does not expire. For publishing larger Reels (> 15 MB) locally via `video_url`, point an optional tunnel
+        only at `apps/media` (`cloudflared tunnel --url http://localhost:3100`) and set `MEDIA_PUBLIC_URL` in `.env`.
 25. [x] Copy the **config ID** (it is not a secret) and, from **App settings > Basic**, the **App ID** and **App secret**
         (the Meta app ones, not an "Instagram app"). In `.env`: `INSTAGRAM_CONFIG_ID`, `META_APP_ID`, `META_APP_SECRET`,
         `INSTAGRAM_REDIRECT_URI` (identical to the Redirect URL). Then `docker compose up -d`.

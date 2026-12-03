@@ -2,12 +2,21 @@ import { createServer } from "node:http";
 import { DelayedError, Worker, type Job } from "bullmq";
 import {
   APP_NAME,
+  INSTAGRAM_ENDPOINTS,
   PUBLISH_QUEUE,
+  createInstagramAdapter,
+  createMediaRedis,
+  createMediaUrlProvider,
   decrypt,
   encrypt,
   getAdapter,
   instagramAdapter,
+  instagramRuploadMaxMb,
+  instagramUploadMode,
+  parseMediaPublicUrl,
   redisConnection,
+  redisGrantStore,
+  registerAdapter,
   type PublishJobData,
 } from "@fanout/core";
 import { cleanupAfterPublish, runSweep, type CleanupDeps } from "./cleanup";
@@ -19,6 +28,18 @@ import { prismaTokenCheckStore } from "./token-check-store";
 
 const port = Number(process.env.WORKER_HEALTH_PORT ?? 3001);
 const concurrency = Number(process.env.WORKER_CONCURRENCY ?? 2);
+
+let mediaRedis: ReturnType<typeof createMediaRedis> | null = null;
+const mediaPublicUrl = parseMediaPublicUrl(process.env.MEDIA_PUBLIC_URL, (msg) => console.warn(`[worker] ${msg}`));
+if (mediaPublicUrl) {
+  mediaRedis = createMediaRedis(process.env.REDIS_URL);
+  mediaRedis.on("error", (e) => console.error("[worker] media redis:", e.message));
+  const mediaUrls = createMediaUrlProvider(redisGrantStore(mediaRedis), mediaPublicUrl);
+  registerAdapter(createInstagramAdapter(INSTAGRAM_ENDPOINTS, { mediaUrls }));
+  console.log(
+    `[worker] instagram video_url enabled (${mediaPublicUrl}, mode=${instagramUploadMode()}, ruploadMaxMb=${instagramRuploadMaxMb()})`,
+  );
+}
 
 const cleanupDeps: CleanupDeps = { store: prismaCleanupStore, uploadRoot: process.env.UPLOAD_DIR ?? "/data/uploads" };
 
@@ -83,6 +104,7 @@ async function shutdown() {
   clearTimeout(firstCheck);
   clearInterval(checkTimer);
   await worker.close();
+  mediaRedis?.disconnect();
   server.close(() => process.exit(0));
 }
 for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, shutdown);

@@ -3,7 +3,14 @@ import { test, beforeEach, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { createInstagramAdapter, instagramError, INSTAGRAM_SCOPES } from "./instagram";
+import {
+  createInstagramAdapter,
+  instagramError,
+  instagramRuploadMaxMb,
+  instagramUploadMode,
+  parseMediaPublicUrl,
+  INSTAGRAM_SCOPES,
+} from "./instagram";
 
 let server: Server;
 let base: string;
@@ -147,4 +154,31 @@ test("checkToken: passes for a working token, reports a rejected one as reauth_r
 
   behavior = () => ({ status: 503, json: {} });
   await assert.rejects(adapter().checkToken("x"), (e: { retryable?: boolean }) => e.retryable === true);
+});
+
+test("MEDIA_PUBLIC_URL requires https:// and strips trailing slashes; invalid values warn and return null", () => {
+  const warnings: string[] = [];
+  assert.equal(parseMediaPublicUrl(undefined, (m) => warnings.push(m)), null);
+  assert.equal(parseMediaPublicUrl("   ", (m) => warnings.push(m)), null);
+  assert.equal(warnings.length, 0);
+
+  assert.equal(parseMediaPublicUrl("https://fanout.example.com/", (m) => warnings.push(m)), "https://fanout.example.com");
+  assert.equal(parseMediaPublicUrl("https://demo.trycloudflare.com///", (m) => warnings.push(m)), "https://demo.trycloudflare.com");
+  assert.equal(warnings.length, 0);
+
+  assert.equal(parseMediaPublicUrl("http://localhost:3100", (m) => warnings.push(m)), null);
+  assert.equal(parseMediaPublicUrl("not a url", (m) => warnings.push(m)), null);
+  assert.equal(warnings.length, 2);
+});
+
+test("INSTAGRAM_UPLOAD_MODE and INSTAGRAM_RUPLOAD_MAX_MB parse safely with defaults", () => {
+  assert.equal(instagramUploadMode({}), "auto");
+  assert.equal(instagramUploadMode({ INSTAGRAM_UPLOAD_MODE: "url" }), "url");
+  assert.equal(instagramUploadMode({ INSTAGRAM_UPLOAD_MODE: "RUPLOAD" }), "rupload");
+  assert.equal(instagramUploadMode({ INSTAGRAM_UPLOAD_MODE: "invalid" }), "auto");
+
+  assert.equal(instagramRuploadMaxMb({}), 15);
+  assert.equal(instagramRuploadMaxMb({ INSTAGRAM_RUPLOAD_MAX_MB: "25" }), 25);
+  assert.equal(instagramRuploadMaxMb({ INSTAGRAM_RUPLOAD_MAX_MB: "0" }), 15);
+  assert.equal(instagramRuploadMaxMb({ INSTAGRAM_RUPLOAD_MAX_MB: "abc" }), 15);
 });

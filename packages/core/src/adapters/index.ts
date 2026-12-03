@@ -7,10 +7,21 @@ import type { PlatformAdapter } from "./types";
 export * from "./types";
 export { refreshYouTubeTokens, revokeYouTubeToken, YOUTUBE_SCOPES, YOUTUBE_CALLBACK_PATH } from "./youtube";
 export {
+  DEFAULT_RUPLOAD_MAX_MB,
+  INSTAGRAM_ENDPOINTS,
   INSTAGRAM_SCOPES,
   INSTAGRAM_CALLBACK_PATH,
+  createInstagramAdapter,
+  createMediaUrlProvider,
   instagramAdapter,
+  instagramError,
+  instagramRuploadMaxMb,
+  instagramUploadMode,
+  parseMediaPublicUrl,
   type InstagramEndpoints,
+  type InstagramMediaUrls,
+  type InstagramOptions,
+  type InstagramUploadMode,
 } from "./instagram";
 export {
   TIKTOK_SCOPES,

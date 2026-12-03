@@ -1,8 +1,9 @@
 # Phase 2: real Instagram test
 
 Every automated test runs against a local fake. This is the script for the first real run, and the list of things the
-docs did not settle. Step 1 (Unified Login) succeeded on 2026-12-02; steps 2 to 5 (real Reel upload and publishing) are
-still pending. Fill in the remaining rows in the "Result" column as they are verified.
+docs did not settle. Step 1 (Unified Login) succeeded on 2026-12-02; on 2026-12-03 a real 78.8 MB upload confirmed
+Meta's synchronous `rupload` failure on larger files, so hybrid mode with Plan B (`apps/media` + `video_url`) was
+enabled. Fill in the remaining rows in the "Result" column as they are verified.
 
 Do the steps in [manual-steps.md](manual-steps.md) (18-26) first.
 
@@ -28,16 +29,23 @@ Do the steps in [manual-steps.md](manual-steps.md) (18-26) first.
 | 5 | Does `http://localhost` work as the redirect URL? | manual step 24 | No — Meta panel refused both `http://localhost` and `https://localhost`; worked over HTTPS via a temporary tunnel (`trycloudflare.com`) (2026-12-02). |
 | 6 | Token expiry offered by the configuration, and the permissions it really grants | connect, publish | SUAT with "Never" expiration (`expires_in` absent; Fanout showed "Login does not expire."). Effective publish permissions still to be confirmed on the first upload (2026-12-02). |
 | 7 | On resume: `offset` = bytes received and `file_size` = the whole file? [assumed] | retry of an interrupted upload | |
-| 8 | Can one request carry up to 300 MB? [assumed: the docs show only this] | step 3 above | |
-| 9 | Header scheme: docs mix `Bearer` and `OAuth`. Fanout uses `Bearer` on graph and `OAuth` on rupload | any 400/401 on those calls | `Bearer` on `graph.facebook.com` v27.0 confirmed at login (`/me/assigned_instagram_accounts`); `OAuth` on `rupload` still to be confirmed on the first upload (2026-12-02). |
+| 8 | Can one request carry up to 300 MB? [assumed: the docs show only this] | step 3 above | No — a 78.8 MB MP4 created the container on Graph and streamed to `rupload`, then failed after a prolonged upload with `HTTP 400: Request processing failed` (`ProcessingFailedError`), confirming Meta's synchronous `rupload` timeout on larger files. Plan B (`apps/media` + `video_url`) is now active in hybrid mode (2026-12-03). |
+| 9 | Header scheme: docs mix `Bearer` and `OAuth`. Fanout uses `Bearer` on graph and `OAuth` on rupload | any 400/401 on those calls | `Bearer` on `graph.facebook.com` v27.0 confirmed at login (`/me/assigned_instagram_accounts`) and container creation (`POST /<ig-user>/media`); `OAuth` on `rupload` was accepted by auth (the 78.8 MB test returned `400 ProcessingFailedError`, not `401`) (2026-12-03). |
 | 10 | Daily limit: the docs say 100 in one place and 50 in another. Fanout does not check it, so Meta's answer is what you see | many posts in a day | |
 | 11 | Does a published Reel need `share_to_feed` or other options? Not sent | how it appears on the profile | |
 
-## Plan B if the upload through rupload does not work
+## Plan B (active in hybrid mode)
 
-`apps/media` is kept for this. It serves a temporary public link (`/media/<token>`) so Instagram can download the
-video itself (`video_url`), which needs a public address (named tunnel or domain). Nothing uses it today. Decide after
-this test: remove it, or wire it as a fallback. Its container build, health check (`Up (healthy)`), and the
-`CONSUME_LUA` script in `redisGrantStore` against the real Redis container (`fanout-redis-1`) were verified on
-2026-12-02: cap enforcement (2 hits allowed, 3rd returns `null`), `revoke`, and TTL expiration all passed with 0
-leftover keys.
+`apps/media` is now wired in **hybrid mode** (`INSTAGRAM_UPLOAD_MODE=auto`, default):
+- Videos up to `INSTAGRAM_RUPLOAD_MAX_MB` (default `15` MB) — or any video when `MEDIA_PUBLIC_URL` is unset — go
+  directly through `rupload`.
+- Videos larger than `INSTAGRAM_RUPLOAD_MAX_MB` (or all videos when `INSTAGRAM_UPLOAD_MODE=url`) create a temporary
+  `/media/<token>` grant in Redis and pass `video_url` to `POST /<ig-user>/media`, letting Meta download the file
+  asynchronously. The token is revoked as soon as the container reaches `FINISHED` or fails terminally (`ERROR` /
+  `EXPIRED`), and kept alive across retryable `processing_timeout` polls.
+- Locally, `media` binds only to `127.0.0.1:${MEDIA_PORT:-3100}` so `cloudflared tunnel --url http://localhost:3100`
+  exposes only temporary video tokens (never `web:3000`). On a VPS, Caddy routes `/media/*` to `media:3100`.
+
+Earlier verification (2026-12-02): `apps/media` container build, health check (`Up (healthy)`), and the `CONSUME_LUA`
+script in `redisGrantStore` against the real Redis container (`fanout-redis-1`) passed cap enforcement (2 hits allowed,
+3rd returns `null`), `revoke`, and TTL expiration with 0 leftover keys.

@@ -62,11 +62,22 @@ around Unified Login: a configuration gives a `config_id`, the login URL carries
 exchanged on `graph.facebook.com` with the Meta app ID and secret. One login can share several Instagram accounts, and
 all of them are saved with the same token.
 
-## Instagram: upload with rupload, not a public link
-The resumable upload sends the bytes straight to Meta, so Instagram never downloads the video from us. That removes the
-need for a tunnel and for a public address. `apps/media` (temporary `/media/<token>` links) was built before this was
-known and is kept untouched as plan B until the real test shows whether rupload works. It is not used by anything.
-The token only goes to the host configured as rupload: an upload address returned by Meta on another host is ignored.
+## Instagram: hybrid upload (rupload for small files, apps/media video_url for larger ones)
+The initial Phase 2 design sent every Reel straight to `rupload.facebook.com` to avoid needing a public link. In the
+first real upload test (2026-12-03), a 78.8 MB MP4 created the container and streamed to `rupload`, then failed with
+`HTTP 400: Request processing failed` (`ProcessingFailedError`), confirming Meta's short synchronous timeout on
+`rupload`.
+
+Fanout now uses a hybrid strategy (`INSTAGRAM_UPLOAD_MODE=auto` by default):
+- Videos up to `INSTAGRAM_RUPLOAD_MAX_MB` (default `15` MB) — or all videos when `MEDIA_PUBLIC_URL` is not configured —
+  use `rupload` (`content-type: application/octet-stream`). The token only goes to the configured `rupload` host. A
+  non-retriable `rupload` failure clears `remoteRef` so a manual Retry creates a fresh container instead of reusing the
+  dead one.
+- Larger videos (when `MEDIA_PUBLIC_URL` is set to a valid `https://` URL, or whenever `INSTAGRAM_UPLOAD_MODE=url`)
+  create a temporary unguessable `/media/<token>` grant in Redis served by `apps/media` and create the container with
+  `video_url` so Meta downloads the file asynchronously. The token is revoked on `FINISHED`, terminal `ERROR`/`EXPIRED`,
+  or container creation failure, and left active during retryable `processing_timeout` polls. On retry, an `IN_PROGRESS`
+  container without `uploading_phase.bytes_transferred` goes straight back to polling instead of calling `rupload`.
 
 ## Instagram: check the login, do not renew it
 The system user token has no documented refresh call and by default does not expire. What can happen is that it stops
@@ -103,8 +114,10 @@ one immediately. Every refresh will persist the new encrypted `refresh_token` an
 subsequent job or worker never retries with an invalidated token.
 
 ## Docker
-Postgres and Redis are not published on the host, only the web port (`WEB_PORT`). The production override adds
-Caddy for automatic HTTPS and removes the web port mapping.
+Postgres and Redis are not published on the host. Locally, `web` publishes `WEB_PORT` and `media` binds only to
+loopback (`127.0.0.1:${MEDIA_PORT:-3100}`) so an optional tunnel (`cloudflared tunnel --url http://localhost:3100`)
+can expose temporary `/media/<token>` downloads without exposing the admin UI or the LAN. The production override adds
+Caddy for automatic HTTPS, removes both host port mappings, and routes `/media/*` to `media:3100`.
 
 ## Known limits
 - The quota counter in the panel is an estimate: it counts only uploads made through Fanout.
@@ -113,7 +126,8 @@ Caddy for automatic HTTPS and removes the web port mapping.
   not re-read in the Phase 2 docs. TikTok's 2200-character caption limit (`post_info.title`, UTF-16) is confirmed in the
   official docs; the 10-hashtag cap and 150-character `softCaption` in `packages/core/src/adapt.ts` are Fanout editorial
   conventions because the TikTok API docs do not state a hashtag limit.
-- Instagram publishing has never run against the real Instagram. See [phase2-real-test.md](phase2-real-test.md).
+- Full Instagram end-to-end Reel publishing via `video_url` still needs a real run after the `rupload` timeout finding.
+  See [phase2-real-test.md](phase2-real-test.md).
 - The Instagram daily post limit is not checked by Fanout (the docs say 50 and 100 in different places).
-- The upload to Instagram is one request for the whole file. A very large file on a slow connection may need a longer
-  timeout than the platform allows; this is to be measured in the real test.
+- Without `MEDIA_PUBLIC_URL`, Instagram uploads fall back to `rupload`, which is reliable only for small files (~15 MB)
+  due to Meta's synchronous processing timeout.

@@ -1,9 +1,14 @@
 # Caddy obtains and renews the HTTPS certificate automatically.
 {$APP_DOMAIN} {
-	encode gzip
 	# Large video uploads: no body limit here (the app enforces MAX_UPLOAD_MB).
 	request_body {
 		max_size 0
 	}
-	reverse_proxy web:3000
+	handle /media/* {
+		reverse_proxy media:3100
+	}
+	handle {
+		encode gzip
+		reverse_proxy web:3000
+	}
 }

@@ -2,6 +2,7 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
 import { LIMITS, truncate } from "../adapt";
+import { createMediaGrant, mediaLimits, type MediaGrant, type MediaGrantStore } from "../media-token";
 import { describeProblems, validateReelsVideo } from "../video-check";
 import {
   PlatformError,
@@ -22,21 +23,20 @@ import {
  * chosen in the configuration (by default it does not expire). `/me` is the system user, not the Instagram account:
  * the accounts come from `/me/assigned_instagram_accounts`.
  *
- * Publishing a Reel uses the resumable upload, so Instagram never has to download the video from us:
- *   1. POST graph /<ig-user>/media  (media_type=REELS, upload_type=resumable)  -> container id (+ upload uri)
- *   2. POST rupload /ig-api-upload/<version>/<container>  (Authorization: OAuth, offset, file_size, bytes)
- *   3. GET graph /<container>?fields=status_code  until FINISHED (docs: once a minute, at most 5 minutes)
- *   4. POST graph /<ig-user>/media_publish  (creation_id)  -> media id;  GET /<media>?fields=permalink
+ * Publishing a Reel supports two upload paths (hybrid mode by default):
+ *   A. Resumable upload (rupload) — used for smaller videos (or when MEDIA_PUBLIC_URL is not configured):
+ *      1. POST graph /<ig-user>/media  (media_type=REELS, upload_type=resumable)  -> container id (+ upload uri)
+ *      2. POST rupload /ig-api-upload/<version>/<container>  (Authorization: OAuth, content-type: application/octet-stream, offset, file_size, bytes)
+ *      3. GET graph /<container>?fields=status_code  until FINISHED (docs: once a minute, at most 5 minutes)
+ *      4. POST graph /<ig-user>/media_publish  (creation_id)  -> media id;  GET /<media>?fields=permalink
+ *   B. Public temporary URL (`video_url` via `apps/media`) — preferred for larger videos when MEDIA_PUBLIC_URL is set,
+ *      because Meta's rupload processes uploads synchronously and fails larger files with HTTP 400 ProcessingFailedError:
+ *      1. Create a temporary unguessable `/media/<token>` grant in Redis (apps/media)
+ *      2. POST graph /<ig-user>/media  (media_type=REELS, video_url=<https://.../media/<token>>)  -> container id
+ *      3. GET graph /<container>?fields=status_code  until FINISHED (revoke token once FINISHED or terminal ERROR/EXPIRED)
+ *      4. POST graph /<ig-user>/media_publish  (creation_id)  -> media id;  GET /<media>?fields=permalink
  *
- * TO CONFIRM IN THE REAL TEST (the docs do not settle them; the code and the tests assume the answer in brackets):
- *  - the `state` parameter comes back on the redirect when the login URL uses config_id [yes];
- *  - redirect_uri is accepted in the code exchange [yes, sent identical to the login URL];
- *  - the error text of a used code matches /authorization code (has been used|has expired)|verification code/ [guess];
- *  - `permalink` can be read with this token [maybe: on failure the post still counts, with a generic link];
- *  - a resumed upload takes offset = bytes already received and file_size = the whole file [assumed];
- *  - one rupload request can carry a whole file up to 300 MB [assumed, docs show only this];
- *  - the token expiry chosen in the configuration, and the exact permissions it grants.
- * The container id is saved on the target (remoteRef) right after step 1 so a retry resumes instead of starting over.
+ * The container id is saved on the target (remoteRef) right after step 1/2 so a retry resumes instead of starting over.
  */
 export interface InstagramEndpoints {
   /** Where the user logs in with Instagram or Facebook and picks the business portfolio. */
@@ -47,12 +47,25 @@ export interface InstagramEndpoints {
   rupload: string;
 }
 
+export type InstagramUploadMode = "auto" | "url" | "rupload";
+
+export interface InstagramMediaUrls {
+  create(grant: MediaGrant): Promise<{ token: string; url: string }>;
+  revoke(token: string): Promise<void>;
+}
+
 export interface InstagramOptions {
   /** Pause between container status checks. The docs recommend once per minute. */
   pollIntervalMs?: number;
   /** Status checks per attempt. The docs say at most 5 minutes. */
   maxPolls?: number;
   sleep?: (ms: number) => Promise<void>;
+  /** Provider of temporary HTTPS links served by apps/media (enables video_url uploads). */
+  mediaUrls?: InstagramMediaUrls;
+  /** Override INSTAGRAM_UPLOAD_MODE ("auto" | "url" | "rupload"). */
+  uploadMode?: InstagramUploadMode;
+  /** Override INSTAGRAM_RUPLOAD_MAX_MB (default 15 MB). */
+  ruploadMaxMb?: number;
 }
 
 export const INSTAGRAM_ENDPOINTS: InstagramEndpoints = {
@@ -64,9 +77,62 @@ export const INSTAGRAM_ENDPOINTS: InstagramEndpoints = {
 /** Permissions the configuration must grant. They are set in the configuration, never sent in the URL. */
 export const INSTAGRAM_SCOPES = ["instagram_basic", "instagram_content_publish"];
 export const INSTAGRAM_CALLBACK_PATH = "/api/oauth/instagram/callback";
+export const DEFAULT_RUPLOAD_MAX_MB = 15;
 
 /** The docs call v27.0 the latest. Override with INSTAGRAM_API_VERSION when Meta moves on. */
 const DEFAULT_API_VERSION = "v27.0";
+
+export function instagramUploadMode(env: NodeJS.ProcessEnv = process.env): InstagramUploadMode {
+  const raw = (env.INSTAGRAM_UPLOAD_MODE ?? "auto").trim().toLowerCase();
+  if (raw === "url" || raw === "rupload" || raw === "auto") return raw;
+  return "auto";
+}
+
+export function instagramRuploadMaxMb(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = Number(env.INSTAGRAM_RUPLOAD_MAX_MB);
+  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_RUPLOAD_MAX_MB;
+}
+
+/**
+ * Validates MEDIA_PUBLIC_URL. Must be a valid https:// URL (trailing slashes stripped).
+ * Returns null when empty or invalid (calling onInvalid with a readable warning when invalid).
+ */
+export function parseMediaPublicUrl(
+  raw: string | undefined = process.env.MEDIA_PUBLIC_URL,
+  onInvalid?: (message: string) => void,
+): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") {
+      onInvalid?.(`MEDIA_PUBLIC_URL must start with https:// (got "${trimmed}"); ignoring it.`);
+      return null;
+    }
+    return trimmed.replace(/\/+$/, "");
+  } catch {
+    onInvalid?.(`MEDIA_PUBLIC_URL is not a valid HTTPS URL ("${trimmed}"); ignoring it.`);
+    return null;
+  }
+}
+
+/** Wraps a MediaGrantStore into an InstagramMediaUrls provider pointing at `<publicBaseUrl>/media/<token>`. */
+export function createMediaUrlProvider(
+  store: MediaGrantStore,
+  publicBaseUrl: string,
+  limits?: { ttlSeconds: number; maxRequests: number },
+): InstagramMediaUrls {
+  const base = publicBaseUrl.replace(/\/+$/, "");
+  return {
+    async create(grant: MediaGrant) {
+      const { token } = await createMediaGrant(store, grant, limits ?? mediaLimits());
+      return { token, url: `${base}/media/${token}` };
+    },
+    async revoke(token: string) {
+      await store.revoke(token);
+    },
+  };
+}
 
 function required(name: string, hint: string): string {
   const value = process.env[name];
@@ -219,7 +285,8 @@ export function createInstagramAdapter(endpoints: InstagramEndpoints = INSTAGRAM
     code: string;
     detail: string;
     uploadComplete: boolean;
-    bytesTransferred: number;
+    /** Present only for resumable (rupload) containers that report upload progress; null for video_url containers. */
+    bytesTransferred: number | null;
   };
 
   async function containerState(container: string, token: string): Promise<ContainerState> {
@@ -229,7 +296,7 @@ export function createInstagramAdapter(endpoints: InstagramEndpoints = INSTAGRAM
       code: b.status_code ?? "UNKNOWN",
       detail: b.status ?? "",
       uploadComplete: up?.status === "complete",
-      bytesTransferred: up?.bytes_transferred ?? 0,
+      bytesTransferred: typeof up?.bytes_transferred === "number" ? up.bytes_transferred : null,
     };
   }
 
@@ -245,8 +312,19 @@ export function createInstagramAdapter(endpoints: InstagramEndpoints = INSTAGRAM
   }
 
   /** Sends the file (from byte `offset`) in one request. rupload documents no chunk protocol. */
-  async function upload(url: string, token: string, file: string, offset: number, onBytes: (sent: number, total: number) => void) {
+  async function upload(
+    url: string,
+    token: string,
+    file: string,
+    offset: number,
+    onBytes: (sent: number, total: number) => void,
+    hintOpts: { suggestMediaUrl: boolean; ruploadMaxMb: number },
+  ) {
     const total = (await stat(file)).size;
+    const largeFileHint =
+      hintOpts.suggestMediaUrl && total > hintOpts.ruploadMaxMb * 1024 * 1024
+        ? ` For files larger than ${hintOpts.ruploadMaxMb} MB, configure MEDIA_PUBLIC_URL to use temporary links via apps/media.`
+        : "";
     const source = createReadStream(file, { start: offset });
     let sent = offset;
     const counter = new Transform({
@@ -265,6 +343,7 @@ export function createInstagramAdapter(endpoints: InstagramEndpoints = INSTAGRAM
         method: "POST",
         headers: {
           authorization: `OAuth ${token}`,
+          "content-type": "application/octet-stream",
           offset: String(offset),
           file_size: String(total),
           "content-length": String(total - offset),
@@ -275,14 +354,22 @@ export function createInstagramAdapter(endpoints: InstagramEndpoints = INSTAGRAM
     } catch (e) {
       source.destroy();
       // The container is saved, so the next attempt asks how many bytes arrived and continues from there.
-      throw new PlatformError("upload_interrupted", `The upload to Instagram was interrupted (${(e as Error)?.message ?? "network error"}).`, true);
+      throw new PlatformError(
+        "upload_interrupted",
+        `The upload to Instagram was interrupted (${(e as Error)?.message ?? "network error"}).${largeFileHint}`,
+        true,
+      );
     }
     const body = (await res.json().catch(() => ({}))) as UploadBody & GraphBody;
     if (res.ok && body.success !== false && !body.error) return;
     if (res.status === 401 || body.error?.type === "OAuthException") throw instagramError(res.status, body);
     const retriable = body.debug_info?.retriable ?? (res.status === 429 || res.status >= 500);
     const why = body.debug_info?.message ?? body.message ?? "";
-    throw new PlatformError("instagram_upload_failed", `Instagram did not accept the video (HTTP ${res.status})${why ? `: ${why}` : ""}.`, retriable);
+    throw new PlatformError(
+      "instagram_upload_failed",
+      `Instagram did not accept the video (HTTP ${res.status})${why ? `: ${why}` : ""}.${largeFileHint}`,
+      retriable,
+    );
   }
 
   /** Waits until Instagram finished processing the video. */
@@ -311,10 +398,21 @@ export function createInstagramAdapter(endpoints: InstagramEndpoints = INSTAGRAM
     if (!igUser) throw new PlatformError("no_account", "The Instagram account is not known. Reconnect it and try again.");
     const progress = input.onProgress ?? (() => undefined);
     const caption = truncate(typeof input.fields.caption === "string" ? input.fields.caption : "", LIMITS.instagram.caption);
+    const mode = options.uploadMode ?? instagramUploadMode();
+    const ruploadMaxMb = options.ruploadMaxMb ?? instagramRuploadMaxMb();
+    const mediaUrls = options.mediaUrls;
 
     let container = input.remoteRef ?? null;
-    let uploadFrom: number | null = 0; // null = the bytes are already on Instagram
+    let uploadFrom: number | null = 0; // null = the bytes are already on Instagram (or fetched via video_url)
     let returnedUri: string | undefined;
+    let mediaToken: string | null = null;
+
+    const revokeMediaToken = async () => {
+      if (!mediaToken || !mediaUrls) return;
+      const t = mediaToken;
+      mediaToken = null;
+      await mediaUrls.revoke(t).catch(() => undefined);
+    };
 
     if (container) {
       const s = await containerState(container, token);
@@ -327,7 +425,8 @@ export function createInstagramAdapter(endpoints: InstagramEndpoints = INSTAGRAM
       if (s.code === "ERROR" || s.code === "EXPIRED") {
         container = null; // that container is dead: start over
         await input.onRemoteRef?.(null);
-      } else if (s.code === "FINISHED" || s.uploadComplete) {
+      } else if (s.code === "FINISHED" || s.uploadComplete || s.bytesTransferred === null) {
+        // Upload already finished, or this is a video_url container being downloaded by Meta (no uploading_phase.bytes_transferred).
         uploadFrom = null;
       } else {
         uploadFrom = s.bytesTransferred;
@@ -339,23 +438,90 @@ export function createInstagramAdapter(endpoints: InstagramEndpoints = INSTAGRAM
       const check = await validateReelsVideo(input.videoPath);
       if (check.errors.length) throw new PlatformError("video_invalid", describeProblems(check));
 
-      const created = await graph("POST", `/${igUser}/media`, token, {
-        media_type: "REELS",
-        upload_type: "resumable",
-        ...(caption ? { caption } : {}),
-      });
-      if (!created.id) throw new PlatformError("instagram_error", "Instagram did not return an upload container.");
-      container = created.id;
-      returnedUri = created.uri;
-      await input.onRemoteRef?.(container);
-      uploadFrom = 0;
+      const total = (await stat(input.videoPath)).size;
+      let useVideoUrl: boolean;
+      if (mode === "url") {
+        if (!mediaUrls) {
+          throw new PlatformError(
+            "not_configured",
+            "INSTAGRAM_UPLOAD_MODE is set to 'url', but MEDIA_PUBLIC_URL is not configured with a valid https:// address.",
+          );
+        }
+        useVideoUrl = true;
+      } else if (mode === "rupload") {
+        useVideoUrl = false;
+      } else {
+        useVideoUrl = Boolean(mediaUrls) && total > ruploadMaxMb * 1024 * 1024;
+      }
+
+      if (useVideoUrl) {
+        const grant = await mediaUrls!.create({
+          path: input.videoPath,
+          mime: input.videoMime || "video/mp4",
+          size: total,
+        });
+        mediaToken = grant.token;
+        let created: GraphBody;
+        try {
+          created = await graph("POST", `/${igUser}/media`, token, {
+            media_type: "REELS",
+            video_url: grant.url,
+            ...(caption ? { caption } : {}),
+          });
+        } catch (e) {
+          await revokeMediaToken();
+          throw e;
+        }
+        if (!created.id) {
+          await revokeMediaToken();
+          throw new PlatformError("instagram_error", "Instagram did not return an upload container.");
+        }
+        container = created.id;
+        await input.onRemoteRef?.(container);
+        uploadFrom = null;
+      } else {
+        const created = await graph("POST", `/${igUser}/media`, token, {
+          media_type: "REELS",
+          upload_type: "resumable",
+          ...(caption ? { caption } : {}),
+        });
+        if (!created.id) throw new PlatformError("instagram_error", "Instagram did not return an upload container.");
+        container = created.id;
+        returnedUri = created.uri;
+        await input.onRemoteRef?.(container);
+        uploadFrom = 0;
+      }
     }
 
     if (uploadFrom !== null) {
-      await upload(uploadUrl(container, returnedUri), token, input.videoPath, uploadFrom, (sent, total) => progress(Math.round((sent / total) * 70)));
+      try {
+        await upload(
+          uploadUrl(container, returnedUri),
+          token,
+          input.videoPath,
+          uploadFrom,
+          (sent, total) => progress(Math.round((sent / total) * 70)),
+          { suggestMediaUrl: !mediaUrls, ruploadMaxMb },
+        );
+      } catch (e) {
+        if (e instanceof PlatformError && !e.retryable) {
+          // A non-retriable rupload error (e.g. HTTP 400 ProcessingFailedError) leaves the container unusable:
+          // clear remoteRef so a manual Retry creates a fresh container instead of reusing the dead one.
+          await input.onRemoteRef?.(null);
+        }
+        throw e;
+      }
     }
     progress(70);
-    await waitUntilFinished(container, token, progress);
+    try {
+      await waitUntilFinished(container, token, progress);
+    } catch (e) {
+      if (e instanceof PlatformError && e.code === "instagram_processing_failed") {
+        await revokeMediaToken();
+      }
+      throw e;
+    }
+    await revokeMediaToken();
 
     let mediaId: string | undefined;
     try {

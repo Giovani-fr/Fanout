@@ -8,6 +8,10 @@ services:
     environment:
       SESSION_COOKIE_SECURE: "true"
 
+  media:
+    # Only Caddy routes /media/* in production; do not publish a host port.
+    ports: !reset []
+
   caddy:
     image: caddy:2-alpine
     environment:
@@ -21,6 +25,7 @@ services:
       - caddy_config:/config
     depends_on:
       web: { condition: service_healthy }
+      media: { condition: service_healthy }
     restart: unless-stopped
 
 volumes:

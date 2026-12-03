@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { Redis } from "ioredis";
+import { Redis } from "ioredis";
 
 /**
  * Temporary public links for videos (Instagram downloads the file from a public URL).
@@ -60,6 +60,10 @@ local n = redis.call('HINCRBY', KEYS[1], 'hits', 1)
 if n > tonumber(redis.call('HGET', KEYS[1], 'max')) then return false end
 return redis.call('HMGET', KEYS[1], 'path', 'mime', 'size')
 `;
+
+export function createMediaRedis(url = process.env.REDIS_URL ?? "redis://localhost:6379"): Redis {
+  return new Redis(url, { maxRetriesPerRequest: 2 });
+}
 
 export function redisGrantStore(redis: Redis): MediaGrantStore {
   return {
