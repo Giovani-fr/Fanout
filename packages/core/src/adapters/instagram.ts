@@ -323,17 +323,46 @@ export function createInstagramAdapter(endpoints: InstagramEndpoints = INSTAGRAM
   type ContainerState = {
     code: string;
     detail: string;
+    hasUploadPhase: boolean;
     uploadComplete: boolean;
     /** Present only for resumable (rupload) containers that report upload progress; null for video_url containers. */
     bytesTransferred: number | null;
   };
 
-  async function containerState(container: string, token: string): Promise<ContainerState> {
-    const b = await graph("GET", `/${container}`, token, { fields: "id,status,status_code,video_status" });
+  function isVideoStatusInvalidError(err: GraphBody["error"]): boolean {
+    if (!err) return false;
+    if (err.code === 100 && err.error_subcode === 2207065) return true;
+    return /video_status/i.test(err.message ?? "") || /video_status/i.test(err.error_user_msg ?? "");
+  }
+
+  async function containerState(container: string, token: string, includeVideoStatus = false): Promise<ContainerState> {
+    if (!includeVideoStatus) {
+      const b = await graph("GET", `/${container}`, token, { fields: "id,status,status_code" });
+      return {
+        code: b.status_code ?? "UNKNOWN",
+        detail: b.status ?? "",
+        hasUploadPhase: false,
+        uploadComplete: true,
+        bytesTransferred: null,
+      };
+    }
+
+    const query = new URLSearchParams({ fields: "id,status,status_code,video_status" });
+    const res = await fetch(`${graphUrl(`/${container}`)}?${query}`, {
+      method: "GET",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const b = (await res.json().catch(() => ({}))) as GraphBody;
+    if ((!res.ok || b.error) && isVideoStatusInvalidError(b.error)) {
+      // Meta rejects video_status (code 100, subcode 2207065) on non-resumable (video_url) containers.
+      return containerState(container, token, false);
+    }
+    if (!res.ok || b.error) throw instagramError(res.status, b);
     const up = b.video_status?.uploading_phase;
     return {
       code: b.status_code ?? "UNKNOWN",
       detail: b.status ?? "",
+      hasUploadPhase: Boolean(up),
       uploadComplete: up?.status === "complete",
       bytesTransferred: typeof up?.bytes_transferred === "number" ? up.bytes_transferred : null,
     };
@@ -414,7 +443,7 @@ export function createInstagramAdapter(endpoints: InstagramEndpoints = INSTAGRAM
   /** Waits until Instagram finished processing the video. */
   async function waitUntilFinished(container: string, token: string, progress: (p: number) => void) {
     for (let i = 0; i < maxPolls; i++) {
-      const s = await containerState(container, token);
+      const s = await containerState(container, token, false);
       if (s.code === "FINISHED") return;
       if (s.code === "ERROR" || s.code === "EXPIRED") {
         throw new PlatformError(
@@ -454,7 +483,7 @@ export function createInstagramAdapter(endpoints: InstagramEndpoints = INSTAGRAM
     };
 
     if (container) {
-      const s = await containerState(container, token);
+      const s = await containerState(container, token, true);
       if (s.code === "PUBLISHED") {
         throw new PlatformError(
           "already_published",
@@ -464,7 +493,7 @@ export function createInstagramAdapter(endpoints: InstagramEndpoints = INSTAGRAM
       if (s.code === "ERROR" || s.code === "EXPIRED") {
         container = null; // that container is dead: start over
         await input.onRemoteRef?.(null);
-      } else if (s.code === "FINISHED" || s.uploadComplete || s.bytesTransferred === null) {
+      } else if (s.code === "FINISHED" || !s.hasUploadPhase || s.uploadComplete || s.bytesTransferred === null) {
         // Upload already finished, or this is a video_url container being downloaded by Meta (no uploading_phase.bytes_transferred).
         uploadFrom = null;
       } else {

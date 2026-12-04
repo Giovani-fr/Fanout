@@ -306,6 +306,13 @@ test("video_url (auto mode above threshold): creates token in store, skips ruplo
 
   const token = videoUrl.split("/").pop()!;
   assert.equal(await store.consume(token), null, "temporary token is revoked once container reaches FINISHED");
+
+  const statusPolls = find("GET", "/v27.0/C1?");
+  assert.equal(statusPolls.length, 2, "polled until FINISHED");
+  for (const poll of statusPolls) {
+    const fields = new URL(poll.path, "http://local").searchParams.get("fields");
+    assert.equal(fields, "id,status,status_code", "waitUntilFinished polling never requests video_status");
+  }
 });
 
 test("video_url (url mode): fails clearly without mediaUrls; auto mode below threshold stays on rupload", async () => {
@@ -394,4 +401,46 @@ test("video_url: processing_timeout preserves token and remoteRef; retry resumes
   assert.equal(containers().length, 0, "reused existing container");
   assert.equal(find("POST", "/ig-api-upload/").length, 0, "did not attempt rupload on a video_url container");
   assert.equal(createdTokens.length, 1, "did not create a second token");
+});
+
+test("video_url: remoteRef resume falls back when Meta rejects video_status (code 100, subcode 2207065)", async () => {
+  const store = memoryGrantStore();
+  const mediaUrls = createMediaUrlProvider(store, "https://media.example.com");
+  const statuses = [{ status_code: "IN_PROGRESS" }, { status_code: "IN_PROGRESS" }, { status_code: "FINISHED" }];
+
+  plan();
+  const baseRoute = route;
+  route = (c) => {
+    if (c.method === "GET" && c.path.startsWith("/v27.0/C1?")) {
+      const fields = new URL(c.path, "http://local").searchParams.get("fields") ?? "";
+      if (fields.includes("video_status")) {
+        return {
+          status: 400,
+          json: {
+            error: {
+              message: "O parâmetro video_status não é válido para o tipo de mídia",
+              type: "OAuthException",
+              code: 100,
+              error_subcode: 2207065,
+            },
+          },
+        };
+      }
+      return { json: statuses.length > 1 ? statuses.shift() : statuses[0] };
+    }
+    return baseRoute(c);
+  };
+
+  const result = await adapter(5, { mediaUrls, uploadMode: "url" }).publish(input({ remoteRef: "C1" }));
+  assert.deepEqual(result, { externalId: "M1", url: "https://www.instagram.com/reel/abc/" });
+  assert.equal(containers().length, 0, "reused existing container");
+  assert.equal(find("POST", "/ig-api-upload/").length, 0, "did not attempt rupload after 2207065 fallback");
+
+  const queriedFields = find("GET", "/v27.0/C1?").map((c) => new URL(c.path, "http://local").searchParams.get("fields"));
+  assert.deepEqual(queriedFields, [
+    "id,status,status_code,video_status",
+    "id,status,status_code",
+    "id,status,status_code",
+    "id,status,status_code",
+  ]);
 });

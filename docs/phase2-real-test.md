@@ -41,6 +41,11 @@ End-to-end container resume was also proven during the 78.8 MB `video_url` run: 
 `remoteRef` container, observed `status_code=FINISHED`, skipped re-uploading the 78.8 MB video, called `media_publish`,
 read the `permalink`, and completed without creating a duplicate post.
 
+Real finding (2026-12-04): on containers created with `video_url`, Meta rejects `video_status` with HTTP 400
+(`code 100, subcode 2207065` — `video_status` is valid only for `upload_type=resumable`). Polling in
+`waitUntilFinished` now requests only `id,status,status_code`, and `remoteRef` resume falls back automatically when
+Meta returns `subcode 2207065`.
+
 ## Plan B (active in hybrid mode)
 
 `apps/media` is now wired in **hybrid mode** (`INSTAGRAM_UPLOAD_MODE=auto`, default):
