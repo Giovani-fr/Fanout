@@ -4,7 +4,7 @@ import { SESSION_COOKIE, verifySessionToken } from "./session";
 
 export function checkPassword(password: string): boolean {
   const b64 = process.env.ADMIN_PASSWORD_HASH;
-  if (!b64) throw new Error('ADMIN_PASSWORD_HASH is not set (run: npm run hash-password -- "your password")');
+  if (!b64) throw new Error("ADMIN_PASSWORD_HASH is not set (run: npm run hash-password)");
   const hash = Buffer.from(b64, "base64").toString("utf8");
   return bcrypt.compareSync(password, hash);
 }

@@ -16,8 +16,10 @@ Each platform implements `connect`, `publish` and `status`. Instagram and TikTok
 adding them later does not touch the queue, the UI or the database model.
 
 ## Single-user login
-The app is personal. One bcrypt hash in `.env` (base64-encoded so `$` never breaks Docker or dotenv), a signed
-`httpOnly` cookie, and an in-memory limit of 5 failures per 15 minutes. No user table, no registration.
+The app is personal. One bcrypt hash in `.env` (base64-encoded so `$` never breaks Docker or dotenv, generated via an
+interactive `npm run hash-password` prompt so shell quoting never mangles special characters), a signed `httpOnly`
+cookie (configurable via `SESSION_TTL_DAYS`, default 90 days, with sliding renewal once past half its lifetime), and an
+in-memory limit of 5 failures per 15 minutes. No user table, no registration.
 
 ## Token encryption
 OAuth tokens are encrypted with AES-256-GCM (`v1:<iv>:<tag>:<ciphertext>`) using `TOKEN_ENCRYPTION_KEY`. The version

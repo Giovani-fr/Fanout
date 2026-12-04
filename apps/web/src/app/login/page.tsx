@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 export default function LoginPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -27,11 +28,50 @@ export default function LoginPage() {
   return (
     <main style={{ maxWidth: 360, margin: "20vh auto", padding: 16 }}>
       <h1>Fanout</h1>
-      <form onSubmit={onSubmit} style={{ display: "grid", gap: 12 }}>
-        <label>
-          Password
-          <input name="password" type="password" required autoFocus style={{ display: "block", width: "100%", padding: 8 }} />
-        </label>
+      <form method="post" onSubmit={onSubmit} style={{ display: "grid", gap: 12 }}>
+        <input
+          type="text"
+          name="username"
+          autoComplete="username"
+          defaultValue="fanout"
+          readOnly
+          tabIndex={-1}
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            width: 1,
+            height: 1,
+            padding: 0,
+            margin: -1,
+            overflow: "hidden",
+            clip: "rect(0, 0, 0, 0)",
+            whiteSpace: "nowrap",
+            border: 0,
+          }}
+        />
+        <div style={{ display: "grid", gap: 4 }}>
+          <label htmlFor="password">Password</label>
+          <div style={{ display: "flex", gap: 6 }}>
+            <input
+              id="password"
+              name="password"
+              type={showPassword ? "text" : "password"}
+              autoComplete="current-password"
+              required
+              autoFocus
+              style={{ flex: 1, minWidth: 0, padding: 8 }}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              aria-pressed={showPassword}
+              style={{ padding: "8px 10px", whiteSpace: "nowrap" }}
+            >
+              {showPassword ? "Hide" : "Show"}
+            </button>
+          </div>
+        </div>
         <button type="submit" disabled={busy} style={{ padding: 8 }}>
           {busy ? "Signing in..." : "Sign in"}
         </button>

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
+import { createSessionToken, inspectSessionToken, SESSION_COOKIE, sessionCookieOptions } from "@/lib/session";
 
 const PUBLIC_PATHS = ["/login", "/api/health", "/api/auth/login"];
 
@@ -7,7 +7,14 @@ export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   if (PUBLIC_PATHS.includes(pathname)) return NextResponse.next();
 
-  if (await verifySessionToken(req.cookies.get(SESSION_COOKIE)?.value)) return NextResponse.next();
+  const session = await inspectSessionToken(req.cookies.get(SESSION_COOKIE)?.value);
+  if (session.valid) {
+    const res = NextResponse.next();
+    if (session.shouldRenew && pathname !== "/api/auth/logout") {
+      res.cookies.set(SESSION_COOKIE, await createSessionToken(), sessionCookieOptions());
+    }
+    return res;
+  }
 
   if (pathname.startsWith("/api/")) {
     return Response.json({ error: "unauthorized" }, { status: 401 });

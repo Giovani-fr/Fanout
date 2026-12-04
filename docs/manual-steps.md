@@ -15,8 +15,8 @@ Short list of manual steps. The code cannot do these for you. Detailed instructi
 
 ## Before real use
 
-7. [x] Change the test login password: run `npm run hash-password -- "new password"`, replace the
-       `ADMIN_PASSWORD_HASH` line in `.env` and run `docker compose up -d`.
+7. [x] Change the test login password: run `npm run hash-password` (interactive prompt; updates `ADMIN_PASSWORD_HASH`
+       in `.env`) and run `docker compose up -d web`.
 8. [ ] Back up `.env`, especially `TOKEN_ENCRYPTION_KEY`, somewhere safe (a password manager). Without it the stored
        tokens cannot be decrypted.
 9. [ ] Decide the default visibility (`YOUTUBE_DEFAULT_PRIVACY`). It is `private` now.

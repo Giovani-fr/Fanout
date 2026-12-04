@@ -39,8 +39,8 @@ Repository layout: `apps/web`, `apps/worker`, `apps/media`, `packages/core` (npm
 Requirements: Docker with Compose, and Node.js 20+ (only to generate the password hash).
 
 1. Copy the config file: `cp .env.example .env`
-2. Generate your login hash and paste the printed line into `.env`:
-   `npm install && npm run hash-password -- "your password"`
+2. Generate your login hash interactively (no shell quoting issues) and save it into `.env`:
+   `npm install && npm run hash-password`
 3. Fill the two random secrets in `.env`:
    `openssl rand -base64 48` for `SESSION_SECRET` and `openssl rand -base64 32` for `TOKEN_ENCRYPTION_KEY`.
    Also change `POSTGRES_PASSWORD` (and the same password inside `DATABASE_URL`).
@@ -171,8 +171,8 @@ Short version (details and sources in [docs/platform-approvals.md](docs/platform
 
 ## Security notes
 
-- Single-user login (bcrypt hash) with a signed, `httpOnly` session cookie, and a limit of 5 failed attempts per
-  15 minutes.
+- Single-user login (bcrypt hash) with a signed, `httpOnly` session cookie (default 90 days via `SESSION_TTL_DAYS`,
+  automatically renewed past half its lifetime), and a limit of 5 failed attempts per 15 minutes.
 - OAuth tokens are encrypted at rest. `.env` is git-ignored and must never be committed.
 - Disconnecting an account revokes the token at Google.
 - The app is meant for one person. If you expose it on the internet, use the HTTPS setup above.
