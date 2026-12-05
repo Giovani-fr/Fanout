@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { memoryGrantStore } from "../media-token";
 import { createMediaUrlProvider } from "./instagram";
-import { getAdapter, NotImplementedError } from "./index";
+import { getAdapter } from "./index";
 import {
   createThreadsAdapter,
   threadsError,
@@ -412,9 +412,6 @@ test("publish rejects missing mediaUrls, unsupported extension and files > 1 GB"
   );
 });
 
-test("registry exposes Threads adapter and clean Facebook stub", () => {
+test("registry exposes Threads adapter", () => {
   assert.equal(getAdapter("THREADS").platform, "THREADS");
-  const fb = getAdapter("FACEBOOK");
-  assert.equal(fb.platform, "FACEBOOK");
-  assert.throws(() => fb.getAuthUrl("s"), NotImplementedError);
 });

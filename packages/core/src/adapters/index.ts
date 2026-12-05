@@ -1,9 +1,10 @@
 import type { Platform } from "@prisma/client";
+import { facebookAdapter } from "./facebook";
 import { instagramAdapter } from "./instagram";
 import { threadsAdapter } from "./threads";
 import { tiktokAdapter } from "./tiktok";
 import { youtubeAdapter } from "./youtube";
-import { NotImplementedError, type PlatformAdapter } from "./types";
+import type { PlatformAdapter } from "./types";
 
 export * from "./types";
 export { refreshYouTubeTokens, revokeYouTubeToken, YOUTUBE_SCOPES, YOUTUBE_CALLBACK_PATH } from "./youtube";
@@ -59,28 +60,28 @@ export {
   type ThreadsOptions,
 } from "./threads";
 
-const facebookStubAdapter: PlatformAdapter = {
-  platform: "FACEBOOK",
-  getAuthUrl() {
-    throw new NotImplementedError("Facebook");
-  },
-  async connect() {
-    throw new NotImplementedError("Facebook");
-  },
-  async publish() {
-    throw new NotImplementedError("Facebook");
-  },
-  async status() {
-    return "unknown";
-  },
-};
+export {
+  DEFAULT_FACEBOOK_RUPLOAD_MAX_MB,
+  FACEBOOK_CALLBACK_PATH,
+  FACEBOOK_ENDPOINTS,
+  FACEBOOK_SCOPES,
+  createFacebookAdapter,
+  facebookAdapter,
+  facebookError,
+  facebookRuploadMaxMb,
+  facebookUploadMode,
+  type FacebookEndpoints,
+  type FacebookOptions,
+  type FacebookUploadMode,
+  type FacebookVideoFormat,
+} from "./facebook";
 
 const registry: Record<Platform, PlatformAdapter> = {
   YOUTUBE: youtubeAdapter,
   INSTAGRAM: instagramAdapter,
   TIKTOK: tiktokAdapter,
   THREADS: threadsAdapter,
-  FACEBOOK: facebookStubAdapter,
+  FACEBOOK: facebookAdapter,
 };
 
 export function registerAdapter(adapter: PlatformAdapter) {

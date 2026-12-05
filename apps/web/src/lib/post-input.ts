@@ -48,6 +48,12 @@ export const threadsFields = z.object({
     }),
 });
 
+export const facebookFields = z.object({
+  format: z.enum(["reel", "video"]).default("reel"),
+  caption: z.string().max(LIMITS.facebook.caption, `Facebook caption: ${LIMITS.facebook.caption} characters at most.`),
+  title: z.string().max(255, "Facebook title: 255 characters at most.").optional(),
+});
+
 export const createPostSchema = z
   .object({
     uploadId: z.string().min(1, "Upload a video first."),
@@ -62,9 +68,10 @@ export const createPostSchema = z
       INSTAGRAM: z.object({ accountId: z.string().min(1), fields: instagramFields }).optional(),
       TIKTOK: z.object({ accountId: z.string().min(1), fields: tiktokFields }).optional(),
       THREADS: z.object({ accountId: z.string().min(1), fields: threadsFields }).optional(),
+      FACEBOOK: z.object({ accountId: z.string().min(1), fields: facebookFields }).optional(),
     }),
   })
-  .refine((d) => d.targets.YOUTUBE || d.targets.INSTAGRAM || d.targets.TIKTOK || d.targets.THREADS, {
+  .refine((d) => d.targets.YOUTUBE || d.targets.INSTAGRAM || d.targets.TIKTOK || d.targets.THREADS || d.targets.FACEBOOK, {
     message: "Select at least one platform.",
     path: ["targets"],
   });

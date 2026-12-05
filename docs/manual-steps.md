@@ -130,3 +130,26 @@ and may differ slightly in your panel.
         (e.g. a tunnel to `http://localhost:3100` locally, or Caddy on a VPS). Then run `docker compose up -d`.
 
 Real test: follow [phase4-real-test.md](phase4-real-test.md). Nothing in Fanout has touched the real Threads API yet.
+
+## Facebook Page (Phase 4: code written, not yet tested on real Facebook)
+
+The app publishes to **Facebook Pages** (Reels 3s–90s and Page Videos > 90s) using the same Meta developer app
+(`META_APP_ID` / `META_APP_SECRET`). Menu names reflect Meta's docs as of 2026-12-05 and may differ slightly in your
+panel.
+
+39. [ ] In `developers.facebook.com`, open your existing Meta app (the same app from Phase 2) and add/customize the use
+        case that exposes Page management permissions (`pages_show_list`, `pages_read_engagement`,
+        `pages_manage_posts`).
+40. [ ] Configure the **Valid OAuth Redirect URI** (`https://<your-host>/api/oauth/facebook/callback`). Meta requires
+        HTTPS; locally, use a temporary HTTPS tunnel (`cloudflared tunnel --url http://localhost:3000`) during the login
+        step, or your VPS domain with Caddy.
+41. [ ] If the panel requires **Facebook Login for Business** configurations for your Business-type app, create a
+        configuration granting `pages_show_list`, `pages_read_engagement` and `pages_manage_posts`, and copy its ID
+        into `FACEBOOK_CONFIG_ID` in `.env` (otherwise leave `FACEBOOK_CONFIG_ID` empty to use standard OAuth scopes).
+42. [ ] Set `FACEBOOK_REDIRECT_URI` (and optional `FACEBOOK_CONFIG_ID`, `FACEBOOK_UPLOAD_MODE`,
+        `FACEBOOK_RUPLOAD_MAX_MB`) in `.env`. For Reels > 15 MB or Page Videos (> 90s), ensure `MEDIA_PUBLIC_URL` points
+        to `apps/media` over HTTPS. Run `docker compose up -d`.
+43. [ ] While the app is in **development mode**, make sure your Facebook account has a role on the app and Full Control
+        / content publishing access on the target Facebook Page.
+
+Real test: follow [phase4-real-test.md](phase4-real-test.md). Nothing in Fanout has touched the real Facebook API yet.

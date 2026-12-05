@@ -74,3 +74,25 @@ test("accepts Threads target and rejects text over 500 chars or 500 UTF-8 bytes"
   assert.equal(tooManyBytes.success, false);
   assert.match(tooManyBytes.error?.issues[0]?.message ?? "", /500 UTF-8 bytes/);
 });
+
+test("accepts Facebook Reel and Page Video targets and rejects caption over 2200 chars", () => {
+  const reelOk = createPostSchema.safeParse({
+    ...base,
+    targets: { FACEBOOK: { accountId: "fb1", fields: { caption: "Reel caption #fb" } } },
+  });
+  assert.equal(reelOk.success, true);
+  if (reelOk.success) assert.equal(reelOk.data.targets.FACEBOOK?.fields.format, "reel");
+
+  const videoOk = createPostSchema.safeParse({
+    ...base,
+    targets: { FACEBOOK: { accountId: "fb1", fields: { format: "video", title: "Talk", caption: "Long video" } } },
+  });
+  assert.equal(videoOk.success, true);
+
+  const tooLong = createPostSchema.safeParse({
+    ...base,
+    targets: { FACEBOOK: { accountId: "fb1", fields: { format: "reel", caption: "x".repeat(2201) } } },
+  });
+  assert.equal(tooLong.success, false);
+  assert.match(tooLong.error?.issues[0]?.message ?? "", /2200/);
+});

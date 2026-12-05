@@ -25,17 +25,20 @@ export interface Versions {
   INSTAGRAM: CaptionVersion;
   TIKTOK: CaptionVersion;
   THREADS: CaptionVersion;
+  FACEBOOK: CaptionVersion;
 }
 
 /**
  * Per-platform limits. YouTube values are the long-standing documented ones (the docs page for
  * videos.insert does not restate them). Threads enforces 500 chars / UTF-8 bytes (emojis count in UTF-8).
+ * Meta's Facebook video_reels docs do not state an explicit caption limit; 2200 is a conservative ceiling.
  */
 export const LIMITS = {
   youtube: { title: 100, descriptionBytes: 5000, tagsChars: 480, hashtags: 15 },
   instagram: { caption: 2200, hashtags: 30 },
   tiktok: { caption: 2200, hashtags: 10, softCaption: 150 },
   threads: { caption: 500, hashtags: 5 },
+  facebook: { caption: 2200, hashtags: 10 },
 } as const;
 
 /** "#Recipe, quick  #dinner" -> ["Recipe", "quick", "dinner"]. Unique, no "#", letters/digits/underscore only. */
@@ -160,6 +163,10 @@ export function adaptWithTemplates(base: BaseText, defaultPrivacy: Privacy = "pr
       caption: withHashtagsBytes(captionBody, hashtags.slice(0, LIMITS.threads.hashtags), LIMITS.threads.caption),
       hashtags: hashtags.slice(0, LIMITS.threads.hashtags),
     },
+    FACEBOOK: {
+      caption: withHashtags(captionBody, hashtags.slice(0, LIMITS.facebook.hashtags), LIMITS.facebook.caption),
+      hashtags: hashtags.slice(0, LIMITS.facebook.hashtags),
+    },
   };
 }
 
@@ -174,11 +181,13 @@ export function clampVersions(input: Partial<Record<keyof Versions, Record<strin
   const ig = input.INSTAGRAM ?? {};
   const tt = input.TIKTOK ?? {};
   const th = input.THREADS ?? {};
+  const fb = input.FACEBOOK ?? {};
 
   const ytHashtags = tags(yt.hashtags).slice(0, LIMITS.youtube.hashtags);
   const igHashtags = tags(ig.hashtags).slice(0, LIMITS.instagram.hashtags);
   const ttHashtags = tags(tt.hashtags).slice(0, LIMITS.tiktok.hashtags);
   const thHashtags = tags(th.hashtags).slice(0, LIMITS.threads.hashtags);
+  const fbHashtags = tags(fb.hashtags).slice(0, LIMITS.facebook.hashtags);
   const rawTags = Array.isArray(yt.tags) ? yt.tags.filter((x): x is string => typeof x === "string").map((t) => t.trim()) : [];
 
   return {
@@ -192,5 +201,6 @@ export function clampVersions(input: Partial<Record<keyof Versions, Record<strin
     INSTAGRAM: { caption: truncate(str(ig.caption), LIMITS.instagram.caption), hashtags: igHashtags },
     TIKTOK: { caption: truncate(str(tt.caption), LIMITS.tiktok.caption), hashtags: ttHashtags },
     THREADS: { caption: truncateBytes(str(th.caption).trim(), LIMITS.threads.caption), hashtags: thHashtags },
+    FACEBOOK: { caption: truncate(str(fb.caption), LIMITS.facebook.caption), hashtags: fbHashtags },
   };
 }

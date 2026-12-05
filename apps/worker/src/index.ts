@@ -2,15 +2,20 @@ import { createServer } from "node:http";
 import { DelayedError, Worker, type Job } from "bullmq";
 import {
   APP_NAME,
+  FACEBOOK_ENDPOINTS,
   INSTAGRAM_ENDPOINTS,
   PUBLISH_QUEUE,
   THREADS_ENDPOINTS,
+  createFacebookAdapter,
   createInstagramAdapter,
   createMediaRedis,
   createMediaUrlProvider,
   createThreadsAdapter,
   decrypt,
   encrypt,
+  facebookAdapter,
+  facebookRuploadMaxMb,
+  facebookUploadMode,
   getAdapter,
   instagramAdapter,
   instagramRuploadMaxMb,
@@ -26,7 +31,7 @@ import { prismaCleanupStore } from "./cleanup-store";
 import { processTarget } from "./publish";
 import { prismaStore } from "./store";
 import { checkTokens } from "./token-check";
-import { prismaTokenCheckStore } from "./token-check-store";
+import { prismaTokenCheckStore, prismaTokenCheckStoreFor } from "./token-check-store";
 
 const port = Number(process.env.WORKER_HEALTH_PORT ?? 3001);
 const concurrency = Number(process.env.WORKER_CONCURRENCY ?? 2);
@@ -39,8 +44,9 @@ if (mediaPublicUrl) {
   const mediaUrls = createMediaUrlProvider(redisGrantStore(mediaRedis), mediaPublicUrl);
   registerAdapter(createInstagramAdapter(INSTAGRAM_ENDPOINTS, { mediaUrls }));
   registerAdapter(createThreadsAdapter(THREADS_ENDPOINTS, { mediaUrls }));
+  registerAdapter(createFacebookAdapter(FACEBOOK_ENDPOINTS, { mediaUrls }));
   console.log(
-    `[worker] instagram & threads video_url enabled (${mediaPublicUrl}, instagram mode=${instagramUploadMode()}, ruploadMaxMb=${instagramRuploadMaxMb()})`,
+    `[worker] instagram, threads & facebook video_url enabled (${mediaPublicUrl}, instagram=${instagramUploadMode()}/${instagramRuploadMaxMb()}MB, facebook=${facebookUploadMode()}/${facebookRuploadMaxMb()}MB)`,
   );
 }
 
@@ -80,12 +86,16 @@ const sweep = () => runSweep(cleanupDeps).catch((e) => console.warn("[cleanup] s
 const firstSweep = setTimeout(sweep, 30_000);
 const sweepTimer = setInterval(sweep, 60 * 60 * 1000);
 
-// Instagram login: nothing to renew, but it stops working if the app is removed from the portfolio.
+// Instagram and Facebook Page logins: non-expiring tokens that stop working if revoked or removed.
 // Check twice a day; a rejected login shows up on the accounts screen and the home screen.
-const verifyTokens = () =>
-  checkTokens({ store: prismaTokenCheckStore, check: (t) => instagramAdapter.checkToken(t), decrypt })
+const verifyTokens = async () => {
+  await checkTokens({ store: prismaTokenCheckStore, check: (t) => instagramAdapter.checkToken(t), decrypt })
     .then((r) => r.rejected + r.unreachable > 0 && console.log(`[tokens] instagram ok ${r.ok}, rejected ${r.rejected}, unreachable ${r.unreachable}`))
-    .catch((e) => console.warn("[tokens] check failed:", e instanceof Error ? e.message : e));
+    .catch((e) => console.warn("[tokens] instagram check failed:", e instanceof Error ? e.message : e));
+  await checkTokens({ store: prismaTokenCheckStoreFor("FACEBOOK"), check: (t) => facebookAdapter.checkToken(t), decrypt })
+    .then((r) => r.rejected + r.unreachable > 0 && console.log(`[tokens] facebook ok ${r.ok}, rejected ${r.rejected}, unreachable ${r.unreachable}`))
+    .catch((e) => console.warn("[tokens] facebook check failed:", e instanceof Error ? e.message : e));
+};
 const firstCheck = setTimeout(verifyTokens, 45_000);
 const checkTimer = setInterval(verifyTokens, 12 * 60 * 60 * 1000);
 

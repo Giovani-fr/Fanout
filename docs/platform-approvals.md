@@ -146,3 +146,43 @@ Not stated or to confirm in the real test (see [phase4-real-test.md](phase4-real
 - Whether `Authorization: Bearer` header works identically on all `graph.threads.net/v1.0/*` endpoints or if any
   endpoint requires `access_token` in the query/body.
 - Exact `permalink` availability immediately after `threads_publish`.
+
+## Facebook Page
+
+Checked against the official Meta Graph API docs (`developers.facebook.com`) on 2026-12-05 (Facebook Reels Publishing
+API, Page Video API, Page Access Tokens). Re-read before submitting for App Review.
+
+- **OAuth & Page Access Tokens:** reuses the same Meta app (`META_APP_ID` / `META_APP_SECRET`). Supports either
+  standard Facebook Login scopes (`pages_show_list`, `pages_read_engagement`, `pages_manage_posts`) or Facebook Login
+  for Business (`FACEBOOK_CONFIG_ID` optional). Short-lived user tokens (`expires_in < 30 days`) are exchanged via
+  `grant_type=fb_exchange_token` before fetching `/me/accounts` (with fallback to `/me/assigned_pages` for SUAT),
+  producing **non-expiring Page Access Tokens** (`expiresAt: null`), one per shared Page.
+- **Two video publishing modes:**
+  - **Reel (`format: "reel"`, default — 3s to 90s):** 3-step `/{page_id}/video_reels` flow:
+    1. `POST /{version}/{page_id}/video_reels` (`upload_phase=start`) → `{ video_id, upload_url }`.
+    2. `POST` to `rupload.facebook.com/video-upload/{version}/{video_id}` (`Authorization: OAuth <page_token>`),
+       supporting hybrid upload: either `file_url` header (temporary `/media/<token>` link via `apps/media`) or binary
+       stream (`offset: 0`, `file_size`, `application/octet-stream`).
+    3. `POST /{version}/{page_id}/video_reels` (`upload_phase=finish`, `video_id`, `video_state=PUBLISHED`,
+       `description`, optional `title`).
+    4. Best-effort `GET /{version}/{video_id}?fields=status,permalink_url`.
+  - **Page Video (`format: "video"`, for videos > 90s):** `POST https://graph-video.facebook.com/{version}/{page_id}/videos`
+    with `file_url`, `title` and `description` (requires `MEDIA_PUBLIC_URL` / `apps/media`), followed by a brief status
+    check at `GET /{version}/{video_id}?fields=status,permalink_url`.
+- **Documented limits:** Reels **3 to 90 seconds**, up to **30 Reels per 24 hours** per Page; Page Videos support longer
+  videos (> 90s).
+- **Development mode & App Review:** while the Meta app is in development mode, publishing works on Pages owned/managed
+  by people with roles on the app (Standard Access); App Review / Live mode is only required to publish to external
+  users' Pages.
+- **Redirect URL:** requires an HTTPS URL registered in Valid OAuth Redirect URIs (locally, use a temporary HTTPS tunnel
+  during the login flow, or a VPS domain with Caddy).
+
+Not stated or to confirm in the real test (see [phase4-real-test.md](phase4-real-test.md)):
+- Caption length ceiling for `video_reels` `description` is not explicitly stated in Meta's docs (Fanout enforces a
+  conservative 2,200-character ceiling).
+- Whether `file_url` header on `rupload` works reliably for Reels > 15 MB on the same `apps/media` tunnel used for
+  Instagram and Threads.
+- Whether a Business-type Meta app requires `FACEBOOK_CONFIG_ID` (Facebook Login for Business) or accepts standard
+  `scope=pages_show_list,pages_read_engagement,pages_manage_posts`.
+- Exact `status` payload returned by `GET /{video_id}?fields=status,permalink_url` immediately after `finish` (Reels)
+  and after `POST graph-video/{page_id}/videos` (Page Videos).

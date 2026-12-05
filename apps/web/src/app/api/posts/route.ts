@@ -19,7 +19,7 @@ export async function POST(req: Request) {
   }
   if (upload.post) return NextResponse.json({ error: "This video already belongs to a post." }, { status: 409 });
 
-  const targets: { platform: "YOUTUBE" | "INSTAGRAM" | "TIKTOK" | "THREADS"; accountId: string; fields: object }[] = [];
+  const targets: { platform: "YOUTUBE" | "INSTAGRAM" | "TIKTOK" | "THREADS" | "FACEBOOK"; accountId: string; fields: object }[] = [];
   const warnings: string[] = [];
 
   if (d.targets.YOUTUBE) {
@@ -58,6 +58,12 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Threads: videos must be 1 GB or smaller." }, { status: 400 });
     }
     targets.push({ platform: "THREADS", accountId: account.id, fields: d.targets.THREADS.fields });
+  }
+
+  if (d.targets.FACEBOOK) {
+    const account = await prisma.platformAccount.findFirst({ where: { id: d.targets.FACEBOOK.accountId, platform: "FACEBOOK" } });
+    if (!account) return NextResponse.json({ error: "Facebook Page not found. Connect it first." }, { status: 400 });
+    targets.push({ platform: "FACEBOOK", accountId: account.id, fields: d.targets.FACEBOOK.fields });
   }
 
   const post = await prisma.post.create({

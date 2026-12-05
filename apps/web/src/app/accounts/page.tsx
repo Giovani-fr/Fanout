@@ -14,6 +14,7 @@ export default async function AccountsPage({
   const instagram = accounts.filter((a) => a.platform === "INSTAGRAM");
   const tiktok = accounts.filter((a) => a.platform === "TIKTOK");
   const threads = accounts.filter((a) => a.platform === "THREADS");
+  const facebook = accounts.filter((a) => a.platform === "FACEBOOK");
 
   return (
     <main style={{ padding: 32, maxWidth: 640 }}>
@@ -105,6 +106,28 @@ export default async function AccountsPage({
         <a href="/api/oauth/threads/start">{threads.length ? "Connect another account" : "Connect Threads"}</a>
       </p>
       <p style={{ fontSize: 13, opacity: 0.75 }}>Uses the Threads API (graph.threads.net) with 60-day long-lived tokens. Video publishing requires MEDIA_PUBLIC_URL.</p>
+
+      <h2>Facebook Page</h2>
+      {facebook.length === 0 && <p>No Page connected.</p>}
+      <ul>
+        {facebook.map((a) => (
+          <li key={a.id}>
+            ● {a.displayName} <DisconnectButton id={a.id} />
+            <div style={{ fontSize: 13, opacity: 0.75 }}>
+              {a.expiresAt ? `Login valid until ${a.expiresAt.toISOString().slice(0, 10)}. It is not renewed automatically.` : "Login does not expire."}
+            </div>
+            {a.authError && (
+              <div role="alert" style={{ fontSize: 13, color: "crimson" }}>
+                {a.authError} Reconnect the Page to publish again.
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p>
+        <a href="/api/oauth/facebook/start">{facebook.length ? "Connect another Page" : "Connect Facebook Page"}</a>
+      </p>
+      <p style={{ fontSize: 13, opacity: 0.75 }}>Connects one or more Facebook Pages with Page Access Tokens. Supports Reels (3s to 90s) and Page Videos (&gt; 90s via MEDIA_PUBLIC_URL).</p>
     </main>
   );
 }

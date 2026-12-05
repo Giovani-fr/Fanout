@@ -30,6 +30,8 @@ test("each platform respects its limits", () => {
   assert.ok(v.THREADS.caption.length <= LIMITS.threads.caption);
   assert.ok(new TextEncoder().encode(v.THREADS.caption).length <= LIMITS.threads.caption);
   assert.ok(v.THREADS.hashtags.length <= LIMITS.threads.hashtags);
+  assert.ok(v.FACEBOOK.caption.length <= LIMITS.facebook.caption);
+  assert.ok(v.FACEBOOK.hashtags.length <= LIMITS.facebook.hashtags);
 });
 
 test("hashtags go at the end of captions and the default privacy is kept", () => {
@@ -37,6 +39,7 @@ test("hashtags go at the end of captions and the default privacy is kept", () =>
   assert.ok(v.INSTAGRAM.caption.endsWith("#food #pasta"));
   assert.ok(v.TIKTOK.caption.endsWith("#food #pasta"));
   assert.ok(v.THREADS.caption.endsWith("#food #pasta"));
+  assert.ok(v.FACEBOOK.caption.endsWith("#food #pasta"));
   assert.ok(v.YOUTUBE.description.endsWith("#food #pasta"));
   assert.equal(v.YOUTUBE.privacy, "private");
   assert.ok(v.YOUTUBE.tags.includes("food"));
@@ -67,6 +70,7 @@ test("clampVersions enforces limits on untrusted input", () => {
       INSTAGRAM: { caption: "c".repeat(5000), hashtags: ["#x", "y"] },
       TIKTOK: { caption: 123 as unknown as string, hashtags: "nope" as unknown as string[] },
       THREADS: { caption: "🚀".repeat(200), hashtags: ["t1", "t2", "t3", "t4", "t5", "t6"] },
+      FACEBOOK: { caption: "f".repeat(3000), hashtags: Array.from({ length: 20 }, (_, i) => `f${i}`) },
     },
     "unlisted",
   );
@@ -81,4 +85,6 @@ test("clampVersions enforces limits on untrusted input", () => {
   assert.deepEqual(v.TIKTOK.hashtags, []);
   assert.ok(new TextEncoder().encode(v.THREADS.caption).length <= LIMITS.threads.caption);
   assert.equal(v.THREADS.hashtags.length, LIMITS.threads.hashtags);
+  assert.ok(v.FACEBOOK.caption.length <= LIMITS.facebook.caption);
+  assert.equal(v.FACEBOOK.hashtags.length, LIMITS.facebook.hashtags);
 });

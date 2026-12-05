@@ -43,4 +43,32 @@ Do the steps in [manual-steps.md](manual-steps.md) (34-38) first.
 
 ## Facebook
 
-*Pending Commit 4.2 (Facebook Pages / Reels adapter and real-test script will be added in the next commit).*
+Do the steps in [manual-steps.md](manual-steps.md) (39-43) first.
+
+### Order
+
+1. **Connect via HTTPS tunnel.** Start a temporary tunnel (`cloudflared tunnel --url http://localhost:3000`), register
+   `https://<tunnel>/api/oauth/facebook/callback` in the Meta app and in `FACEBOOK_REDIRECT_URI`, restart `web`, and
+   open Fanout through the tunnel URL so the `state` cookie returns on the same host. Go to **Accounts > Connect
+   Facebook Page**, select your Page(s), and confirm each Page appears with `Login does not expire`.
+2. **Reel (short video < 15 MB, binary `rupload`).** Upload a 5–15 second MP4 (< 15 MB), leave format on **Reel (up to
+   90s)**, and publish to Facebook only. Confirm `start` → binary `rupload` → `finish` succeeds and the returned
+   `permalink_url` opens the Reel on the Page.
+3. **Reel (larger video > 15 MB, `file_url` via `apps/media`).** Ensure `MEDIA_PUBLIC_URL` is configured and `worker`
+   logs `instagram, threads & facebook video_url enabled`. Upload a > 15 MB Reel (<= 90s) and confirm `rupload`
+   accepts the `file_url` header, the temporary grant is revoked, and the Reel publishes cleanly.
+4. **Page Video (> 90s via `graph-video`).** Upload a video longer than 90s, select **Page Video (over 90s — uses
+   `MEDIA_PUBLIC_URL`)**, fill an optional title, and publish. Confirm `POST graph-video/{page_id}/videos` succeeds,
+   the temporary grant is revoked after upload completes, and the link opens the video on the Page.
+5. **Verify `checkToken`.** Confirm the worker's periodic token check keeps the Page account healthy (no `authError`).
+
+### Things the docs did not settle (the code assumes the answer in brackets)
+
+| # | Question | Where it matters | Result |
+|---|---|---|---|
+| 1 | Does a Business-type Meta app accept standard `scope=pages_show_list,pages_read_engagement,pages_manage_posts`, or does it require `FACEBOOK_CONFIG_ID`? [supports both: `config_id` when set, `scope` otherwise] | `getAuthUrl` / `.env` | |
+| 2 | Does `connectAll` return Pages on `/me/accounts` or only on `/me/assigned_pages` when using SUAT? [tries `/me/accounts`, falls back to `/me/assigned_pages`] | `connectAll` | |
+| 3 | Actual caption character ceiling on `video_reels` `description` [conservative 2,200 chars] | `adapt.ts` / `post-input.ts` | |
+| 4 | Does `rupload` accept `file_url` pointing to a quick Cloudflare tunnel (`apps/media`) for Reels > 15 MB without timeout? | hybrid Reel upload | |
+| 5 | Exact `status` structure returned by `GET /{video_id}?fields=status,permalink_url` right after `finish` and after `graph-video/{page_id}/videos` [handles full phase object and simplified status safely] | `publishReel` / `publishPageVideo` | |
+| 6 | Is `permalink_url` relative (`/reel/...`) or absolute, and is it populated immediately after `finish`? [normalizes relative paths against `https://www.facebook.com`, falls back to homepage] | link shown after publishing | |
