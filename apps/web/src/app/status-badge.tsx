@@ -4,6 +4,8 @@ export const PLATFORM_LABEL: Record<TargetView["platform"], string> = {
   YOUTUBE: "YouTube",
   INSTAGRAM: "Instagram",
   TIKTOK: "TikTok",
+  THREADS: "Threads",
+  FACEBOOK: "Facebook",
 };
 
 const COLORS: Record<TargetView["status"], string> = {

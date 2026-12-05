@@ -52,3 +52,25 @@ test("accepts TikTok direct and inbox targets and rejects invalid TikTok direct 
   });
   assert.equal(missingPrivacy.success, false);
 });
+
+test("accepts Threads target and rejects text over 500 chars or 500 UTF-8 bytes", () => {
+  const ok = createPostSchema.safeParse({
+    ...base,
+    targets: { THREADS: { accountId: "th1", fields: { caption: "Hello Threads #video" } } },
+  });
+  assert.equal(ok.success, true);
+
+  const tooManyChars = createPostSchema.safeParse({
+    ...base,
+    targets: { THREADS: { accountId: "th1", fields: { caption: "a".repeat(501) } } },
+  });
+  assert.equal(tooManyChars.success, false);
+
+  // 130 emojis = 260 UTF-16 code units (< 500) but 520 UTF-8 bytes (> 500)
+  const tooManyBytes = createPostSchema.safeParse({
+    ...base,
+    targets: { THREADS: { accountId: "th1", fields: { caption: "🔥".repeat(130) } } },
+  });
+  assert.equal(tooManyBytes.success, false);
+  assert.match(tooManyBytes.error?.issues[0]?.message ?? "", /500 UTF-8 bytes/);
+});

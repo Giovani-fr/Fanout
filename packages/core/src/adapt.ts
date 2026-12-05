@@ -24,16 +24,18 @@ export interface Versions {
   YOUTUBE: YouTubeVersion;
   INSTAGRAM: CaptionVersion;
   TIKTOK: CaptionVersion;
+  THREADS: CaptionVersion;
 }
 
 /**
  * Per-platform limits. YouTube values are the long-standing documented ones (the docs page for
- * videos.insert does not restate them). TikTok and Instagram values are to be re-checked in their phases.
+ * videos.insert does not restate them). Threads enforces 500 chars / UTF-8 bytes (emojis count in UTF-8).
  */
 export const LIMITS = {
   youtube: { title: 100, descriptionBytes: 5000, tagsChars: 480, hashtags: 15 },
   instagram: { caption: 2200, hashtags: 30 },
   tiktok: { caption: 2200, hashtags: 10, softCaption: 150 },
+  threads: { caption: 500, hashtags: 5 },
 } as const;
 
 /** "#Recipe, quick  #dinner" -> ["Recipe", "quick", "dinner"]. Unique, no "#", letters/digits/underscore only. */
@@ -65,11 +67,16 @@ export function truncate(text: string, max: number): string {
 }
 
 export function truncateBytes(text: string, maxBytes: number): string {
+  const t = text.trim();
   const enc = new TextEncoder();
-  if (enc.encode(text).length <= maxBytes) return text;
-  let out = text;
-  while (enc.encode(out).length > maxBytes - 3) out = out.slice(0, -1);
-  return `${out.trimEnd()}…`;
+  if (enc.encode(t).length <= maxBytes) return t;
+  if (maxBytes < 3) return "";
+  // Iterate whole Unicode code points so multi-byte emojis are never split mid-surrogate.
+  const chars = Array.from(t);
+  while (chars.length > 0 && enc.encode(chars.join("")).length > maxBytes - 3) {
+    chars.pop();
+  }
+  return `${chars.join("").trimEnd()}…`;
 }
 
 const STOPWORDS = new Set(["with", "from", "that", "this", "your", "have", "para", "como", "com", "uma", "dos", "das"]);
@@ -106,6 +113,18 @@ function withHashtags(body: string, tags: string[], max: number): string {
   return body.trim() ? `${truncate(body, budget)}\n\n${line}` : line;
 }
 
+/** Same as withHashtags, enforcing a UTF-8 byte ceiling (also guarantees UTF-16 length <= maxBytes). */
+function withHashtagsBytes(body: string, tags: string[], maxBytes: number): string {
+  const enc = new TextEncoder();
+  const line = formatHashtags(tags);
+  if (!line) return truncateBytes(body, maxBytes);
+  const lineBytes = enc.encode(line).length;
+  const budget = maxBytes - lineBytes - 2;
+  if (budget <= 0) return truncateBytes(line, maxBytes);
+  const trimmed = body.trim();
+  return trimmed ? `${truncateBytes(trimmed, budget)}\n\n${line}` : truncateBytes(line, maxBytes);
+}
+
 export function adaptWithTemplates(base: BaseText, defaultPrivacy: Privacy = "private"): Versions {
   const title = base.title.trim();
   const description = base.description.trim();
@@ -137,6 +156,10 @@ export function adaptWithTemplates(base: BaseText, defaultPrivacy: Privacy = "pr
       caption: withHashtags(shortBody, hashtags.slice(0, LIMITS.tiktok.hashtags), LIMITS.tiktok.softCaption),
       hashtags: hashtags.slice(0, LIMITS.tiktok.hashtags),
     },
+    THREADS: {
+      caption: withHashtagsBytes(captionBody, hashtags.slice(0, LIMITS.threads.hashtags), LIMITS.threads.caption),
+      hashtags: hashtags.slice(0, LIMITS.threads.hashtags),
+    },
   };
 }
 
@@ -150,10 +173,12 @@ export function clampVersions(input: Partial<Record<keyof Versions, Record<strin
   const yt = input.YOUTUBE ?? {};
   const ig = input.INSTAGRAM ?? {};
   const tt = input.TIKTOK ?? {};
+  const th = input.THREADS ?? {};
 
   const ytHashtags = tags(yt.hashtags).slice(0, LIMITS.youtube.hashtags);
   const igHashtags = tags(ig.hashtags).slice(0, LIMITS.instagram.hashtags);
   const ttHashtags = tags(tt.hashtags).slice(0, LIMITS.tiktok.hashtags);
+  const thHashtags = tags(th.hashtags).slice(0, LIMITS.threads.hashtags);
   const rawTags = Array.isArray(yt.tags) ? yt.tags.filter((x): x is string => typeof x === "string").map((t) => t.trim()) : [];
 
   return {
@@ -166,5 +191,6 @@ export function clampVersions(input: Partial<Record<keyof Versions, Record<strin
     },
     INSTAGRAM: { caption: truncate(str(ig.caption), LIMITS.instagram.caption), hashtags: igHashtags },
     TIKTOK: { caption: truncate(str(tt.caption), LIMITS.tiktok.caption), hashtags: ttHashtags },
+    THREADS: { caption: truncateBytes(str(th.caption).trim(), LIMITS.threads.caption), hashtags: thHashtags },
   };
 }

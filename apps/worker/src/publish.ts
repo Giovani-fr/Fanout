@@ -93,9 +93,10 @@ export async function processTarget(
   try {
     const adapter = deps.getAdapter(target.platform);
     const now = deps.now?.() ?? new Date();
+    const refreshMarginMs = adapter.refreshBeforeExpiryMs ?? 60_000;
     const needsRefresh =
       typeof adapter.refresh === "function" &&
-      (!tokens.accessToken || !tokens.expiresAt || tokens.expiresAt.getTime() - now.getTime() <= 60_000);
+      (!tokens.accessToken || !tokens.expiresAt || tokens.expiresAt.getTime() - now.getTime() <= refreshMarginMs);
 
     if (needsRefresh) {
       if (!tokens.refreshToken) {

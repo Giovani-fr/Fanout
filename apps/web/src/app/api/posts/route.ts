@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { describeProblems, enqueuePublish, parseHashtags, prisma, validateReelsVideo } from "@fanout/core";
+import { describeProblems, enqueuePublish, parseHashtags, prisma, THREADS_MAX_VIDEO_BYTES, validateReelsVideo } from "@fanout/core";
 import { createPostSchema } from "@/lib/post-input";
 import { validateTikTokFields } from "@/lib/tiktok-fields";
 
@@ -19,7 +19,7 @@ export async function POST(req: Request) {
   }
   if (upload.post) return NextResponse.json({ error: "This video already belongs to a post." }, { status: 409 });
 
-  const targets: { platform: "YOUTUBE" | "INSTAGRAM" | "TIKTOK"; accountId: string; fields: object }[] = [];
+  const targets: { platform: "YOUTUBE" | "INSTAGRAM" | "TIKTOK" | "THREADS"; accountId: string; fields: object }[] = [];
   const warnings: string[] = [];
 
   if (d.targets.YOUTUBE) {
@@ -46,6 +46,18 @@ export async function POST(req: Request) {
     const validated = validateTikTokFields(d.targets.TIKTOK.fields);
     if (!validated.ok) return NextResponse.json({ error: validated.error }, { status: 400 });
     targets.push({ platform: "TIKTOK", accountId: account.id, fields: validated.data });
+  }
+
+  if (d.targets.THREADS) {
+    const account = await prisma.platformAccount.findFirst({ where: { id: d.targets.THREADS.accountId, platform: "THREADS" } });
+    if (!account) return NextResponse.json({ error: "Threads account not found. Connect it first." }, { status: 400 });
+    if (!/\.(mp4|mov)$/i.test(upload.filename)) {
+      return NextResponse.json({ error: "Threads: only MP4 and MOV videos are supported." }, { status: 400 });
+    }
+    if (upload.size > BigInt(THREADS_MAX_VIDEO_BYTES)) {
+      return NextResponse.json({ error: "Threads: videos must be 1 GB or smaller." }, { status: 400 });
+    }
+    targets.push({ platform: "THREADS", accountId: account.id, fields: d.targets.THREADS.fields });
   }
 
   const post = await prisma.post.create({

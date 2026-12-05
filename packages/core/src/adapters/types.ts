@@ -83,9 +83,14 @@ export class NotImplementedError extends PlatformError {
   }
 }
 
+/** Supported platform identifiers (mirrors Prisma enum Platform). */
+export const PLATFORMS = ["YOUTUBE", "INSTAGRAM", "TIKTOK", "THREADS", "FACEBOOK"] as const;
+
 /** Same contract for every platform: adding a network does not touch the rest. */
 export interface PlatformAdapter {
   readonly platform: Platform;
+  /** How early before expiresAt the worker should proactively call refresh() (defaults to 60s). */
+  readonly refreshBeforeExpiryMs?: number;
   /** Step 1 of OAuth: URL to send the user to. */
   getAuthUrl(state: string): string;
   /** Step 2 of OAuth: exchange the callback code for tokens and account info. */

@@ -105,3 +105,28 @@ portal.
         following [tiktok-audit-checklist.md](tiktok-audit-checklist.md).
 
 Real test: follow [phase3-real-test.md](phase3-real-test.md). Nothing in Fanout has touched the real TikTok yet.
+
+## Threads (Phase 4: code written, not yet tested on real Threads)
+
+The app uses the **Meta Threads API** (`graph.threads.net`) inside the same Meta developer app used for Instagram, with
+its own **Access the Threads API** use case and Threads App ID/Secret. Menu names reflect Meta's docs as of 2026-12-05
+and may differ slightly in your panel.
+
+34. [ ] In `developers.facebook.com`, open your existing Meta app (the same app from Phase 2) and add the use case
+        **Access the Threads API** (**Use cases > Add use cases > Access the Threads API > Customize**).
+35. [ ] Under **Access the Threads API > Customize > Permissions**, add `threads_basic` and `threads_content_publish`.
+36. [ ] Open **Access the Threads API > Settings**:
+        - copy the **Threads App ID** and **Threads App Secret** (they are separate from `META_APP_ID` /
+          `META_APP_SECRET`);
+        - add the **Redirect Callback URL** (must be HTTPS; locally, use a temporary HTTPS tunnel such as
+          `cloudflared tunnel --url http://localhost:3000` during login, or your VPS domain with Caddy), e.g.
+          `https://<your-host>/api/oauth/threads/callback`;
+        - fill in the required Uninstall / Delete callback URLs if the panel asks for them (can point to your domain).
+37. [ ] While the app is in **development mode**, add your Threads account as a **Threads Tester** (**App roles >
+        Roles > Add People > Threads Testers**), then open Threads (Settings > Account > Website permissions >
+        Invitations) and **accept** the tester invitation.
+38. [ ] Put `THREADS_APP_ID`, `THREADS_APP_SECRET` and `THREADS_REDIRECT_URI` in `.env`. Because Threads video
+        publishing requires a public `video_url`, also make sure `MEDIA_PUBLIC_URL` points to `apps/media` over HTTPS
+        (e.g. a tunnel to `http://localhost:3100` locally, or Caddy on a VPS). Then run `docker compose up -d`.
+
+Real test: follow [phase4-real-test.md](phase4-real-test.md). Nothing in Fanout has touched the real Threads API yet.

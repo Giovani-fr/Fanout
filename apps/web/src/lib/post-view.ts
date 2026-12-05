@@ -2,7 +2,7 @@ import { prisma } from "@fanout/core";
 
 export type TargetView = {
   id: string;
-  platform: "YOUTUBE" | "INSTAGRAM" | "TIKTOK";
+  platform: "YOUTUBE" | "INSTAGRAM" | "TIKTOK" | "THREADS" | "FACEBOOK";
   status: "PENDING" | "UPLOADING" | "PUBLISHED" | "ERROR";
   progress: number;
   url: string | null;

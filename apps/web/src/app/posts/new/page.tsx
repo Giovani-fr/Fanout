@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 export default async function NewPostPage() {
   const all = await prisma.platformAccount.findMany({
-    where: { platform: { in: ["YOUTUBE", "INSTAGRAM", "TIKTOK"] } },
+    where: { platform: { in: ["YOUTUBE", "INSTAGRAM", "TIKTOK", "THREADS"] } },
     select: { id: true, platform: true, displayName: true, authError: true },
     orderBy: { createdAt: "asc" },
   });
@@ -19,6 +19,9 @@ export default async function NewPostPage() {
     TIKTOK: all
       .filter((a) => a.platform === "TIKTOK")
       .map((a) => ({ id: a.id, displayName: a.displayName, problem: a.authError ?? undefined })),
+    THREADS: all
+      .filter((a) => a.platform === "THREADS")
+      .map((a) => ({ id: a.id, displayName: `@${a.displayName}`, problem: a.authError ?? undefined })),
   };
   return (
     <main style={{ padding: 32, maxWidth: 760 }}>

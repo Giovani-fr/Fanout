@@ -4,9 +4,11 @@ import {
   APP_NAME,
   INSTAGRAM_ENDPOINTS,
   PUBLISH_QUEUE,
+  THREADS_ENDPOINTS,
   createInstagramAdapter,
   createMediaRedis,
   createMediaUrlProvider,
+  createThreadsAdapter,
   decrypt,
   encrypt,
   getAdapter,
@@ -36,8 +38,9 @@ if (mediaPublicUrl) {
   mediaRedis.on("error", (e) => console.error("[worker] media redis:", e.message));
   const mediaUrls = createMediaUrlProvider(redisGrantStore(mediaRedis), mediaPublicUrl);
   registerAdapter(createInstagramAdapter(INSTAGRAM_ENDPOINTS, { mediaUrls }));
+  registerAdapter(createThreadsAdapter(THREADS_ENDPOINTS, { mediaUrls }));
   console.log(
-    `[worker] instagram video_url enabled (${mediaPublicUrl}, mode=${instagramUploadMode()}, ruploadMaxMb=${instagramRuploadMaxMb()})`,
+    `[worker] instagram & threads video_url enabled (${mediaPublicUrl}, instagram mode=${instagramUploadMode()}, ruploadMaxMb=${instagramRuploadMaxMb()})`,
   );
 }
 

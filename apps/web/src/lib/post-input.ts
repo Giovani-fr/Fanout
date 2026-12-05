@@ -36,6 +36,18 @@ export const tiktokFields = z
     }
   });
 
+const utf8ByteLength = (s: string) => new TextEncoder().encode(s).length;
+
+/** Threads post text (includes hashtags): max 500 characters and 500 UTF-8 bytes. */
+export const threadsFields = z.object({
+  caption: z
+    .string()
+    .max(LIMITS.threads.caption, `Threads text: ${LIMITS.threads.caption} characters at most.`)
+    .refine((s) => utf8ByteLength(s) <= LIMITS.threads.caption, {
+      message: `Threads text: ${LIMITS.threads.caption} UTF-8 bytes at most (emojis count in UTF-8).`,
+    }),
+});
+
 export const createPostSchema = z
   .object({
     uploadId: z.string().min(1, "Upload a video first."),
@@ -49,9 +61,10 @@ export const createPostSchema = z
       YOUTUBE: z.object({ accountId: z.string().min(1), fields: youtubeFields }).optional(),
       INSTAGRAM: z.object({ accountId: z.string().min(1), fields: instagramFields }).optional(),
       TIKTOK: z.object({ accountId: z.string().min(1), fields: tiktokFields }).optional(),
+      THREADS: z.object({ accountId: z.string().min(1), fields: threadsFields }).optional(),
     }),
   })
-  .refine((d) => d.targets.YOUTUBE || d.targets.INSTAGRAM || d.targets.TIKTOK, {
+  .refine((d) => d.targets.YOUTUBE || d.targets.INSTAGRAM || d.targets.TIKTOK || d.targets.THREADS, {
     message: "Select at least one platform.",
     path: ["targets"],
   });

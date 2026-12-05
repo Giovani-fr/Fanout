@@ -11,6 +11,8 @@ enum Platform {
   YOUTUBE
   INSTAGRAM
   TIKTOK
+  THREADS
+  FACEBOOK
 }
 
 enum TargetStatus {

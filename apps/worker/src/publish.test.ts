@@ -219,3 +219,86 @@ test("records authError on the account when adapter.refresh fails with reauth_re
   assert.match(authErrors[0]!.message, /Reconnect/);
   assert.ok(log.some((l) => l.startsWith("error:reauth_required:")));
 });
+
+test("refreshes Threads token automatically when <= 7 days remain and skips refresh when plenty of time remains", async () => {
+  const now = new Date("2026-12-05T10:00:00Z");
+  const fiveDaysFromNow = new Date(now.getTime() + 5 * 86_400_000);
+  const thirtyDaysFromNow = new Date(now.getTime() + 30 * 86_400_000);
+  const sixtyDaysFromNow = new Date(now.getTime() + 60 * 86_400_000);
+
+  // Within 7 days -> triggers refresh and persists new token + expiresAt
+  {
+    let refreshCalledWith: string | undefined;
+    let publishedWith: string | null | undefined;
+    const { deps, saved } = setup({
+      platform: "THREADS",
+      account: {
+        id: "th-1",
+        externalId: "9001",
+        accessTokenEnc: "enc:th-long-old",
+        refreshTokenEnc: "enc:th-long-old",
+        expiresAt: fiveDaysFromNow,
+        scopes: ["threads_basic", "threads_content_publish"],
+      },
+    });
+    deps.now = () => now;
+    deps.getAdapter = () =>
+      ({
+        platform: "THREADS",
+        refreshBeforeExpiryMs: 7 * 86_400_000,
+        refresh: async (tok: string) => {
+          refreshCalledWith = tok;
+          return { accessToken: "th-long-new", refreshToken: "th-long-new", expiresAt: sixtyDaysFromNow };
+        },
+        publish: async (i: PublishInput) => {
+          publishedWith = i.tokens.accessToken;
+          return { externalId: "m-1", url: "https://www.threads.net/@u/post/1" };
+        },
+      }) as unknown as PlatformAdapter;
+
+    const out = await processTarget("t1", deps, { isLastAttempt: false });
+    assert.deepEqual(out, { type: "published", postId: "p1" });
+    assert.equal(refreshCalledWith, "th-long-old");
+    assert.equal(publishedWith, "th-long-new");
+    assert.deepEqual(saved, [
+      {
+        accessTokenEnc: "enc:th-long-new",
+        refreshTokenEnc: "enc:th-long-new",
+        expiresAt: sixtyDaysFromNow,
+        scopes: ["threads_basic", "threads_content_publish"],
+      },
+    ]);
+  }
+
+  // 30 days remaining -> skips refresh and publishes directly
+  {
+    let refreshed = false;
+    const { deps, saved } = setup({
+      platform: "THREADS",
+      account: {
+        id: "th-1",
+        externalId: "9001",
+        accessTokenEnc: "enc:th-long-valid",
+        refreshTokenEnc: "enc:th-long-valid",
+        expiresAt: thirtyDaysFromNow,
+        scopes: ["threads_basic", "threads_content_publish"],
+      },
+    });
+    deps.now = () => now;
+    deps.getAdapter = () =>
+      ({
+        platform: "THREADS",
+        refreshBeforeExpiryMs: 7 * 86_400_000,
+        refresh: async () => {
+          refreshed = true;
+          return { accessToken: "x", refreshToken: "x", expiresAt: sixtyDaysFromNow };
+        },
+        publish: async () => ({ externalId: "m-2", url: "https://www.threads.net/@u/post/2" }),
+      }) as unknown as PlatformAdapter;
+
+    const out = await processTarget("t1", deps, { isLastAttempt: false });
+    assert.deepEqual(out, { type: "published", postId: "p1" });
+    assert.equal(refreshed, false);
+    assert.equal(saved.length, 0);
+  }
+});

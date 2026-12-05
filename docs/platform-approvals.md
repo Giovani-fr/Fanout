@@ -105,3 +105,44 @@ Not stated or conflicting in the docs (to be confirmed in the real test):
   `429` / `rate_limit_exceeded` and `spam_risk_too_many_posts`).
 - Whether `/v2/post/publish/inbox/video/init/` on an unaudited or Sandbox app works with a public account or also
   requires a private account (to be confirmed in the real test).
+
+## Threads
+
+Checked against the official Meta Threads API docs (`developers.facebook.com`) on 2026-12-05 (OAuth, long-lived tokens,
+video publishing, container status, rate limits). Re-read before submitting for App Review.
+
+- **Separate OAuth & credentials (`threads.net` / `graph.threads.net`):** Threads uses its own App ID and App Secret
+  under the *Access the Threads API* use case in the Meta App Dashboard (`THREADS_APP_ID` / `THREADS_APP_SECRET`,
+  distinct from `META_APP_ID` / `META_APP_SECRET`). Authorization happens at `https://threads.net/oauth/authorize`
+  with scopes `threads_basic,threads_content_publish`.
+- **Tokens (short → long → refresh):**
+  - `POST https://graph.threads.net/oauth/access_token` exchanges the authorization code for a **short-lived token**
+    (valid for 1 hour).
+  - `GET https://graph.threads.net/access_token?grant_type=th_exchange_token` immediately exchanges it for a
+    **long-lived token** (valid for **60 days**).
+  - `GET https://graph.threads.net/refresh_access_token?grant_type=th_refresh_token` renews an unexpired long-lived
+    token (must be at least 24 hours old) for another 60 days using the long-lived token itself. Fanout refreshes it
+    automatically when publishing within 7 days of expiry. If it expires before being renewed, the user must reconnect.
+- **Video publishing (public `video_url` only):** Threads does not document a resumable binary upload endpoint like
+  Instagram `rupload`; videos are passed via a public HTTPS `video_url` (reusing Fanout's `apps/media` service and
+  `MEDIA_PUBLIC_URL`):
+  1. `POST /v1.0/{user_id}/threads` with `media_type=VIDEO`, `video_url` and `text` → returns a container `id`.
+  2. Poll `GET /v1.0/{container_id}?fields=status,error_message` until `FINISHED` (states: `IN_PROGRESS`, `FINISHED`,
+     `PUBLISHED`, `ERROR`, `EXPIRED`).
+  3. `POST /v1.0/{user_id}/threads_publish` with `creation_id` → returns the published `media_id`.
+  4. `GET /v1.0/{media_id}?fields=permalink` fetches the public post link (best effort).
+- **Documented limits:** MP4 or MOV up to **1 GB** and **300 seconds (5 minutes)**; text up to **500 characters**
+  (emojis count in UTF-8, so Fanout enforces a conservative 500-byte UTF-8 ceiling); **250 posts per 24 hours** per
+  profile.
+- **Development mode & App Review:** while the Meta app is in development mode, publishing works for accounts added as
+  **Threads Testers** after accepting the tester invitation in the Threads app/web settings. App Review is only required
+  to serve external users in Live mode.
+- **Redirect URL:** requires an HTTPS URL configured under the Threads API settings (locally, use a temporary HTTPS
+  tunnel during the login step, or a VPS domain with Caddy).
+
+Not stated or to confirm in the real test (see [phase4-real-test.md](phase4-real-test.md)):
+- Exact codec/container rejection reasons and how `error_message` is formatted for failed video downloads or transcodes.
+- Typical video processing time before `status` reaches `FINISHED` (Fanout polls every 15s up to 20 times = 5 minutes).
+- Whether `Authorization: Bearer` header works identically on all `graph.threads.net/v1.0/*` endpoints or if any
+  endpoint requires `access_token` in the query/body.
+- Exact `permalink` availability immediately after `threads_publish`.

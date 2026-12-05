@@ -13,6 +13,7 @@ export default async function AccountsPage({
   const youtube = accounts.filter((a) => a.platform === "YOUTUBE");
   const instagram = accounts.filter((a) => a.platform === "INSTAGRAM");
   const tiktok = accounts.filter((a) => a.platform === "TIKTOK");
+  const threads = accounts.filter((a) => a.platform === "THREADS");
 
   return (
     <main style={{ padding: 32, maxWidth: 640 }}>
@@ -80,6 +81,30 @@ export default async function AccountsPage({
         <a href="/api/oauth/tiktok/start">{tiktok.length ? "Connect another account" : "Connect TikTok"}</a>
       </p>
       <p style={{ fontSize: 13, opacity: 0.75 }}>Uses Login Kit v2 and Content Posting API v2. Unaudited apps are limited to private test posts until TikTok audit approval.</p>
+
+      <h2>Threads</h2>
+      {threads.length === 0 && <p>No account connected.</p>}
+      <ul>
+        {threads.map((a) => (
+          <li key={a.id}>
+            ● @{a.displayName} <DisconnectButton id={a.id} />
+            <div style={{ fontSize: 13, opacity: 0.75 }}>
+              {a.expiresAt
+                ? `Login valid until ${a.expiresAt.toISOString().slice(0, 10)}. Renewed automatically when publishing within 7 days of expiry.`
+                : "Long-lived token."}
+            </div>
+            {a.authError && (
+              <div role="alert" style={{ fontSize: 13, color: "crimson" }}>
+                {a.authError} Reconnect the account to publish again.
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p>
+        <a href="/api/oauth/threads/start">{threads.length ? "Connect another account" : "Connect Threads"}</a>
+      </p>
+      <p style={{ fontSize: 13, opacity: 0.75 }}>Uses the Threads API (graph.threads.net) with 60-day long-lived tokens. Video publishing requires MEDIA_PUBLIC_URL.</p>
     </main>
   );
 }

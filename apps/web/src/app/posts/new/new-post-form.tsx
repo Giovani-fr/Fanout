@@ -5,9 +5,9 @@ import { LIMITS, parseHashtags, formatHashtags, type Privacy, type Versions } fr
 import { validateTikTokFields } from "@/lib/tiktok-fields";
 import { UploadField } from "./upload-field";
 
-type Tab = "YOUTUBE" | "INSTAGRAM" | "TIKTOK";
+type Tab = "YOUTUBE" | "INSTAGRAM" | "TIKTOK" | "THREADS";
 type Account = { id: string; displayName: string; problem?: string };
-type Accounts = { YOUTUBE: Account[]; INSTAGRAM: Account[]; TIKTOK: Account[] };
+type Accounts = { YOUTUBE: Account[]; INSTAGRAM: Account[]; TIKTOK: Account[]; THREADS: Account[] };
 
 interface CreatorInfo {
   creatorAvatarUrl: string | null;
@@ -37,6 +37,17 @@ function Counter({ value, max }: { value: string; max: number }) {
   return (
     <small style={{ color: value.length > max ? "crimson" : "gray" }}>
       {value.length}/{max}
+    </small>
+  );
+}
+
+const utf8Bytes = (s: string) => new TextEncoder().encode(s).length;
+
+function ByteCounter({ value, max }: { value: string; max: number }) {
+  const bytes = utf8Bytes(value);
+  return (
+    <small style={{ color: bytes > max || value.length > max ? "crimson" : "gray" }}>
+      {bytes}/{max}
     </small>
   );
 }
@@ -73,12 +84,14 @@ export function NewPostForm({
   const [accountId, setAccountId] = useState(accounts.YOUTUBE[0]?.id ?? "");
   const [igAccountId, setIgAccountId] = useState(accounts.INSTAGRAM[0]?.id ?? "");
   const [ttAccountId, setTtAccountId] = useState(accounts.TIKTOK[0]?.id ?? "");
+  const [thAccountId, setThAccountId] = useState(accounts.THREADS[0]?.id ?? "");
   // A platform is published only when it is ticked and has a connected account.
   const [toYoutube, setToYoutube] = useState(accounts.YOUTUBE.length > 0);
   const [toInstagram, setToInstagram] = useState(accounts.INSTAGRAM.length > 0);
+  const [toThreads, setToThreads] = useState(accounts.THREADS.length > 0);
   // TikTok Direct Post requires explicit privacy & consent choices, so start ticked only if TikTok is the sole connected platform.
   const [toTiktok, setToTiktok] = useState(
-    accounts.YOUTUBE.length === 0 && accounts.INSTAGRAM.length === 0 && accounts.TIKTOK.length > 0,
+    accounts.YOUTUBE.length === 0 && accounts.INSTAGRAM.length === 0 && accounts.THREADS.length === 0 && accounts.TIKTOK.length > 0,
   );
 
   // TikTok state (all defaults follow the 6 mandatory Direct Post UX guidelines).
@@ -195,6 +208,7 @@ export function NewPostForm({
     }
     if (toInstagram) targets.INSTAGRAM = { accountId: igAccountId, fields: { caption: versions.INSTAGRAM.caption } };
     if (toTiktok) targets.TIKTOK = { accountId: ttAccountId, fields: buildTikTokFields() };
+    if (toThreads) targets.THREADS = { accountId: thAccountId, fields: { caption: versions.THREADS.caption } };
 
     const res = await fetch("/api/posts", {
       method: "POST",
@@ -252,11 +266,18 @@ export function NewPostForm({
   const youtubeReady = toYoutube && !!accountId;
   const instagramReady = toInstagram && !!igAccountId && versions !== null && versions.INSTAGRAM.caption.length <= LIMITS.instagram.caption;
   const tiktokReady = toTiktok && !!ttAccountId && versions !== null && !tiktokValidationError;
+  const threadsReady =
+    toThreads &&
+    !!thAccountId &&
+    versions !== null &&
+    versions.THREADS.caption.length <= LIMITS.threads.caption &&
+    utf8Bytes(versions.THREADS.caption) <= LIMITS.threads.caption;
   const selectionOk =
     (!toYoutube || youtubeReady) &&
     (!toInstagram || instagramReady) &&
     (!toTiktok || tiktokReady) &&
-    (toYoutube || toInstagram || toTiktok);
+    (!toThreads || threadsReady) &&
+    (toYoutube || toInstagram || toTiktok || toThreads);
   const canPublish = !!uploadId && !!versions && selectionOk && !busy && (when === "now" || !!scheduledAt);
 
   const selectedTikTokAccount = accounts.TIKTOK.find((a) => a.id === ttAccountId);
@@ -297,9 +318,9 @@ export function NewPostForm({
         <>
           <h2>3. Review by platform</h2>
           <div role="tablist" style={{ display: "flex", gap: 8 }}>
-            {(["YOUTUBE", "INSTAGRAM", "TIKTOK"] as Tab[]).map((t) => (
+            {(["YOUTUBE", "INSTAGRAM", "TIKTOK", "THREADS"] as Tab[]).map((t) => (
               <button key={t} type="button" onClick={() => setTab(t)} style={{ fontWeight: tab === t ? "bold" : "normal" }}>
-                {t === "YOUTUBE" ? "YouTube" : t === "INSTAGRAM" ? "Instagram" : "TikTok"}
+                {t === "YOUTUBE" ? "YouTube" : t === "INSTAGRAM" ? "Instagram" : t === "TIKTOK" ? "TikTok" : "Threads"}
               </button>
             ))}
           </div>
@@ -602,6 +623,50 @@ export function NewPostForm({
                   </div>
                 )
               )}
+            </div>
+          )}
+
+          {tab === "THREADS" && (
+            <div>
+              <label style={label}>
+                <input
+                  type="checkbox"
+                  checked={toThreads}
+                  disabled={accounts.THREADS.length === 0}
+                  onChange={(e) => setToThreads(e.target.checked)}
+                />{" "}
+                Publish to Threads
+              </label>
+              <label style={label}>
+                Account{" "}
+                {accounts.THREADS.length === 0 ? (
+                  <a href="/accounts">Connect a Threads account first</a>
+                ) : (
+                  <select value={thAccountId} onChange={(e) => setThAccountId(e.target.value)}>
+                    {accounts.THREADS.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.displayName}
+                        {a.problem ? " (login needs reconnecting)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </label>
+              {accounts.THREADS.find((a) => a.id === thAccountId)?.problem && (
+                <p role="alert" style={{ color: "crimson" }}>
+                  <small>{accounts.THREADS.find((a) => a.id === thAccountId)?.problem} Reconnect it on the Accounts page.</small>
+                </p>
+              )}
+              <p>
+                <small>
+                  Threads video: MP4 or MOV up to 1 GB and 5 minutes. Publishing video on Threads uses <code>MEDIA_PUBLIC_URL</code> (temporary
+                  HTTPS link via <code>apps/media</code>). Hashtags go inside the text (up to 500 characters / UTF-8 bytes).
+                </small>
+              </p>
+              <label style={label}>
+                Text <ByteCounter value={versions.THREADS.caption} max={LIMITS.threads.caption} />
+                <textarea style={box} rows={5} value={versions.THREADS.caption} onChange={(e) => patch("THREADS", { caption: e.target.value })} />
+              </label>
             </div>
           )}
 

@@ -17,7 +17,7 @@ export default async function Home() {
 
       {warnings.map((w) => {
         const label = PLATFORM_LABEL[w.platform as keyof typeof PLATFORM_LABEL] ?? w.platform;
-        const name = w.platform === "INSTAGRAM" ? `@${w.name}` : w.name;
+        const name = w.platform === "INSTAGRAM" || w.platform === "THREADS" ? `@${w.name}` : w.name;
         return (
           <p key={w.accountId} role="alert" style={{ color: "crimson" }}>
             {label} {name}: {w.message} <a href="/accounts">Open accounts</a>
