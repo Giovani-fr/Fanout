@@ -5,10 +5,13 @@ import path from "node:path";
 import { MEDIA_TOKEN_RE, type MediaGrantStore } from "@fanout/core/media";
 
 /**
- * Public side of Fanout: serves a video at /media/<token> and nothing else.
+ * Public side of Fanout: serves a video at /media/<token> plus /robots.txt
+ * (required by Facebook's crawler before fetching /media/<token>), and nothing else.
  * Every other path answers 404 and gives no hint about what exists.
  */
 const ROUTE = /^\/media\/([A-Za-z0-9_-]{43})(?:\.(?:mp4|mov))?$/;
+const ROBOTS_BODY = "User-agent: *\nAllow: /media/\nDisallow: /\n";
+const ROBOTS_LEN = Buffer.byteLength(ROBOTS_BODY, "utf8");
 
 export type RangeResult = { start: number; end: number } | "full" | "unsatisfiable";
 
@@ -54,6 +57,21 @@ export function createMediaServer({ store, uploadRoot, log = () => undefined }: 
     const pathname = (req.url ?? "").split("?")[0];
     const isMediaPath = pathname === "/media" || pathname.startsWith("/media/");
     const method = req.method ?? "?";
+
+    if (pathname === "/robots.txt") {
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        log(`${method} /robots.txt -> 405`);
+        res.writeHead(405, { allow: "GET, HEAD", "cache-control": "no-store" });
+        return void res.end();
+      }
+      res.writeHead(200, {
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "public, max-age=300",
+        "content-length": ROBOTS_LEN,
+      });
+      log(`${method} /robots.txt -> 200`);
+      return void res.end(req.method === "HEAD" ? undefined : ROBOTS_BODY);
+    }
 
     const match = ROUTE.exec(pathname);
     if (!match || !MEDIA_TOKEN_RE.test(match[1])) {

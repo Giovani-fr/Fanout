@@ -4,7 +4,8 @@
 	request_body {
 		max_size 0
 	}
-	handle /media/* {
+	@media path /media/* /robots.txt
+	handle @media {
 		reverse_proxy media:3100
 	}
 	handle {

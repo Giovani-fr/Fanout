@@ -1,8 +1,16 @@
 import { prisma } from "@fanout/core";
+import {
+  buildSuggestions,
+  formatTargetPreview,
+  type Platform,
+  type SuggestedTextView,
+} from "./post-text-format";
+
+export type { Platform, SuggestedTextView };
 
 export type TargetView = {
   id: string;
-  platform: "YOUTUBE" | "INSTAGRAM" | "TIKTOK" | "THREADS" | "FACEBOOK";
+  platform: Platform;
   status: "PENDING" | "UPLOADING" | "PUBLISHED" | "ERROR";
   progress: number;
   url: string | null;
@@ -10,15 +18,19 @@ export type TargetView = {
   publishedAt: string | null;
   mode?: "direct" | "inbox";
   caption?: string;
+  textPreview: string;
 };
 
 export type PostView = {
   id: string;
   title: string;
+  description: string;
+  hashtags: string[];
   createdAt: string;
   scheduledAt: string | null;
   videoDeleted: boolean;
   targets: TargetView[];
+  suggestions: SuggestedTextView[];
 };
 
 export async function loadPostView(id: string): Promise<PostView | null> {
@@ -32,27 +44,36 @@ export async function loadRecentPosts(limit = 20): Promise<PostView[]> {
 }
 
 function toView(post: Awaited<ReturnType<typeof prisma.post.findMany<{ include: { targets: true } }>>>[number]): PostView {
+  const targets: TargetView[] = post.targets.map((t) => {
+    const f = (t.fields && typeof t.fields === "object" ? t.fields : {}) as Record<string, unknown>;
+    const ttMode = t.platform === "TIKTOK" && (f.mode === "inbox" || f.mode === "direct") ? f.mode : undefined;
+    return {
+      id: t.id,
+      platform: t.platform,
+      status: t.status,
+      progress: t.progress,
+      url: t.url,
+      errorMessage: t.errorMessage,
+      publishedAt: t.publishedAt?.toISOString() ?? null,
+      ...(ttMode ? { mode: ttMode } : {}),
+      ...(ttMode === "inbox" && typeof f.caption === "string" ? { caption: f.caption } : {}),
+      textPreview: formatTargetPreview(t.platform, f),
+    };
+  });
+
   return {
     id: post.id,
     title: post.title,
+    description: post.description,
+    hashtags: post.hashtags,
     createdAt: post.createdAt.toISOString(),
     scheduledAt: post.scheduledAt?.toISOString() ?? null,
     videoDeleted: Boolean(post.videoDeletedAt),
-    targets: post.targets.map((t) => {
-      const f = (t.fields && typeof t.fields === "object" ? t.fields : {}) as Record<string, unknown>;
-      const ttMode = t.platform === "TIKTOK" && (f.mode === "inbox" || f.mode === "direct") ? f.mode : undefined;
-      return {
-        id: t.id,
-        platform: t.platform,
-        status: t.status,
-        progress: t.progress,
-        url: t.url,
-        errorMessage: t.errorMessage,
-        publishedAt: t.publishedAt?.toISOString() ?? null,
-        ...(ttMode ? { mode: ttMode } : {}),
-        ...(ttMode === "inbox" && typeof f.caption === "string" ? { caption: f.caption } : {}),
-      };
-    }),
+    targets,
+    suggestions: buildSuggestions(
+      { title: post.title, description: post.description, hashtags: post.hashtags },
+      targets.map((t) => t.platform),
+    ),
   };
 }
 

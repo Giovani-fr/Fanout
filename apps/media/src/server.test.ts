@@ -87,10 +87,35 @@ test("parseRange edge cases", () => {
 });
 
 test("the token is the only thing that opens a video: everything else is 404", async () => {
-  for (const p of ["/", "/api/health", "/accounts", "/login", "/media", "/media/", "/media/short", `/media/${newMediaToken()}`, "/../etc/passwd", "/media/../../etc/passwd"]) {
+  for (const p of ["/", "/api/health", "/accounts", "/login", "/robots.txt.bak", "/sitemap.xml", "/media", "/media/", "/media/short", `/media/${newMediaToken()}`, "/../etc/passwd", "/media/../../etc/passwd"]) {
     const res = await fetch(`${base}${p}`);
     assert.equal(res.status, 404, `${p} should be 404`);
   }
+});
+
+test("GET /robots.txt allows /media/ and disallows everything else", async () => {
+  const res = await fetch(`${base}/robots.txt`);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "text/plain; charset=utf-8");
+  assert.equal(res.headers.get("cache-control"), "public, max-age=300");
+  const body = await res.text();
+  assert.equal(body, "User-agent: *\nAllow: /media/\nDisallow: /\n");
+  assert.equal(res.headers.get("content-length"), String(Buffer.byteLength(body, "utf8")));
+});
+
+test("HEAD /robots.txt returns headers with Content-Length and no body", async () => {
+  const expected = "User-agent: *\nAllow: /media/\nDisallow: /\n";
+  const res = await fetch(`${base}/robots.txt`, { method: "HEAD" });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "text/plain; charset=utf-8");
+  assert.equal(res.headers.get("cache-control"), "public, max-age=300");
+  assert.equal(res.headers.get("content-length"), String(Buffer.byteLength(expected, "utf8")));
+  assert.equal((await res.arrayBuffer()).byteLength, 0);
+});
+
+test("POST /robots.txt is rejected with 405", async () => {
+  const res = await fetch(`${base}/robots.txt`, { method: "POST", body: "x" });
+  assert.equal(res.status, 405);
 });
 
 test("only GET and HEAD are allowed", async () => {

@@ -1,8 +1,17 @@
 # Phase 4: real Threads (and Facebook) test
 
-Nothing in Fanout has talked to the real Threads API yet: every automated test runs against a local fake HTTP server
-and an in-memory media grant store. This is the script for the first real run and the list of open questions that the
-official docs did not settle. Fill in the "Result" column as each item is verified.
+Automated tests run against a local fake HTTP server and an in-memory media grant store. This is the script for real
+end-to-end runs and the list of open questions that the official docs did not settle. Fill in the "Result" column as
+each item is verified.
+
+## Real test log
+
+- **2026-12-09 (multi-platform publish via `apps/media` `video_url`):**
+  - **YouTube, Instagram, and Threads:** published end-to-end successfully using `apps/media` (`video_url`).
+  - **Facebook:** failed with `HTTP 422: Unable to fetch media from URL, got status code: 403 Restricted by robots.txt.`
+    because Facebook's media crawler requests `/robots.txt` before downloading `/media/<token>`.
+  - **Fix applied:** added `GET` / `HEAD /robots.txt` to `apps/media` (and routed `/robots.txt` in `Caddyfile`) serving
+    `Allow: /media/` and `Disallow: /`. Next step: re-run Facebook publish to confirm `file_url` succeeds.
 
 ## Threads
 
