@@ -83,28 +83,34 @@ Menu names are the ones in Meta's docs of 2026-11-27 and may differ slightly in 
 Real test: follow [phase2-real-test.md](phase2-real-test.md). Login succeeded on 2026-12-02; first real video publish
 is still pending.
 
-## TikTok (Phase 3: code written, not yet tested on real TikTok)
+## TikTok (Phase 3: Sandbox OAuth, creator_info and Inbox validated)
 
 The app uses **Login Kit (Web)** and the **Content Posting API v2** (`Direct Post` + optional `Inbox/Draft`, direct
 chunked `FILE_UPLOAD`). Menu names reflect TikTok for Developers docs as of 2026-12-02 and may differ slightly in your
 portal.
 
-28. [ ] Create a **TikTok for Developers** account (`developers.tiktok.com`) and create a new app.
-29. [ ] Add the **Login Kit** (Web) and **Content Posting API** products, requesting only the scopes `user.info.basic`,
-        `video.publish` and `video.upload`.
-30. [ ] Configure the **Redirect URI** under Login Kit (Web). Login Kit for Web requires an absolute `https://` URL and
+28. [x] Create a **TikTok for Developers** account (`developers.tiktok.com`) and create a new app. Confirmed in
+        practice (2026-12-23): Sandbox setup requires a 1024×1024 **App icon**, a **Description**, and `https://` URLs
+        for **Terms of Service** and **Privacy Policy**.
+29. [x] Add the **Login Kit** (Web) and **Content Posting API** products, requesting only the scopes `user.info.basic`,
+        `video.publish` and `video.upload`. Confirmed in practice (2026-12-23): under **Platforms**, leave **only
+        `Web`** checked (do **not** check `Desktop`, which forces `localhost`/`127.0.0.1` in the Redirect URI).
+30. [x] Configure the **Redirect URI** under Login Kit (Web). Login Kit for Web requires an absolute `https://` URL and
         refuses `http://localhost`; locally, use a temporary HTTPS tunnel (such as `cloudflared tunnel --url
         http://localhost:3000`) only during the login step, or use your VPS domain with Caddy.
-31. [ ] Create a **Sandbox** in the developer portal and add your private TikTok test account as a target user (up to 10
-        test accounts). Sandbox and unaudited apps cannot publish publicly (`SELF_ONLY` on private accounts only).
-32. [ ] Copy the **Client Key**, **Client Secret** and redirect URI into `.env` (`TIKTOK_CLIENT_KEY`,
+31. [x] Create a **Sandbox** in the developer portal and add your TikTok target user (up to 10 test accounts). Confirmed
+        in practice (2026-12-23): **Inbox (Draft)** mode works on a **public** account in Sandbox; unaudited Direct Post
+        remains restricted to `SELF_ONLY` on private test accounts.
+32. [x] Copy the **Client Key**, **Client Secret** and redirect URI into `.env` (`TIKTOK_CLIENT_KEY`,
         `TIKTOK_CLIENT_SECRET`, `TIKTOK_REDIRECT_URI`, plus optional `TIKTOK_PUBLISH_MODE=direct|inbox`) and run
         `docker compose up -d`.
-33. [ ] Later, when ready to unlock public **Direct Post**: publish a public site (e.g. GitHub Pages) with **Terms of
-        Service** and **Privacy Policy**, record the demo video, and submit the app for TikTok's official audit
-        following [tiktok-audit-checklist.md](tiktok-audit-checklist.md).
+33. [ ] Later, when ready to unlock public **Direct Post** in Production: publish a public site (e.g. GitHub Pages) with
+        **Terms of Service** and **Privacy Policy**, record the demo video, and submit the app for TikTok's official
+        audit following [tiktok-audit-checklist.md](tiktok-audit-checklist.md).
 
-Real test: follow [phase3-real-test.md](phase3-real-test.md). Nothing in Fanout has touched the real TikTok yet.
+Real test: Sandbox OAuth v2, `creator_info` and **Inbox (Draft)** validated on 2026-12-23 — see
+[phase3-run-log.md](phase3-run-log.md) and [phase3-real-test.md](phase3-real-test.md). Public Direct Post awaits
+Production audit (step 33).
 
 ## Threads (Phase 4: code written, not yet tested on real Threads)
 
