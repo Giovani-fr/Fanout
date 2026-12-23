@@ -432,9 +432,131 @@ test("error classification: code 100 OAuthException is sanitized facebook_error;
   const unauthErr = facebookError(401, { error: { message: "Unauthorized" } });
   assert.equal(unauthErr.code, "reauth_required");
 
+  assert.equal(facebookUploadMode({}), "rupload");
+  assert.equal(facebookUploadMode({ FACEBOOK_UPLOAD_MODE: "rupload" }), "rupload");
+  assert.equal(facebookUploadMode({ FACEBOOK_UPLOAD_MODE: "auto" }), "auto");
   assert.equal(facebookUploadMode({ FACEBOOK_UPLOAD_MODE: "url" }), "url");
-  assert.equal(facebookUploadMode({ FACEBOOK_UPLOAD_MODE: "invalid" }), "auto");
+  assert.equal(facebookUploadMode({ FACEBOOK_UPLOAD_MODE: "invalid" }), "rupload");
   assert.equal(facebookRuploadMaxMb({ FACEBOOK_RUPLOAD_MAX_MB: "25" }), 25);
   assert.equal(facebookRuploadMaxMb({ INSTAGRAM_RUPLOAD_MAX_MB: "20" }), 20);
   assert.equal(getAdapter("FACEBOOK").platform, "FACEBOOK");
+});
+
+test("publish reel upload modes: default rupload uses binary even with mediaUrls; auto switches by size; url requires mediaUrls", async () => {
+  const tokens = { accessToken: "page-tok", refreshToken: null, expiresAt: null, scopes: FACEBOOK_SCOPES };
+
+  // 1) Default (FACEBOOK_UPLOAD_MODE unset -> "rupload"): uses binary rupload even when mediaUrls is configured and file > ruploadMaxMb
+  {
+    calls.length = 0;
+    const store = memoryGrantStore();
+    const { adapter } = makeAdapter({ store, ruploadMaxMb: 0.000001 });
+    handler = (req) => {
+      if (req.method === "POST" && req.path === "/graph/v27.0/101/video_reels") {
+        const form = new URLSearchParams(req.body);
+        if (form.get("upload_phase") === "start") {
+          return { json: { video_id: "reel-def", upload_url: `${base}/rupload/video-upload/v27.0/reel-def` } };
+        }
+        return { json: { success: true } };
+      }
+      if (req.method === "POST" && req.path === "/rupload/video-upload/v27.0/reel-def") {
+        assert.equal(req.headers.file_url, undefined, "default rupload mode must not send file_url");
+        assert.equal(req.headers["content-type"], "application/octet-stream");
+        assert.equal(req.body, "fake-facebook-video-bytes");
+        return { json: { success: true } };
+      }
+      if (req.method === "GET" && req.path.startsWith("/graph/v27.0/reel-def?")) {
+        return { json: { permalink_url: "/reel/reel-def/" } };
+      }
+      return { status: 404, json: {} };
+    };
+    const res = await adapter.publish({
+      tokens,
+      accountExternalId: "101",
+      videoPath: videoMp4,
+      fields: { format: "reel", caption: "Default rupload" },
+    });
+    assert.deepEqual(res, { externalId: "reel-def", url: "https://www.facebook.com/reel/reel-def/" });
+  }
+
+  // 2) Explicit "auto" mode: uses file_url when file > ruploadMaxMb and mediaUrls is set, and revokes token
+  {
+    calls.length = 0;
+    const store = memoryGrantStore();
+    const { adapter } = makeAdapter({ store, uploadMode: "auto", ruploadMaxMb: 0.000001 });
+    let seenFileUrl = "";
+    handler = (req) => {
+      if (req.method === "POST" && req.path === "/graph/v27.0/101/video_reels") {
+        const form = new URLSearchParams(req.body);
+        if (form.get("upload_phase") === "start") {
+          return { json: { video_id: "reel-auto-url", upload_url: `${base}/rupload/video-upload/v27.0/reel-auto-url` } };
+        }
+        return { json: { success: true } };
+      }
+      if (req.method === "POST" && req.path === "/rupload/video-upload/v27.0/reel-auto-url") {
+        seenFileUrl = String(req.headers.file_url ?? "");
+        assert.equal(req.body, "");
+        return { json: { success: true } };
+      }
+      if (req.method === "GET" && req.path.startsWith("/graph/v27.0/reel-auto-url?")) {
+        return { json: { permalink_url: "/reel/reel-auto-url/" } };
+      }
+      return { status: 404, json: {} };
+    };
+    const res = await adapter.publish({
+      tokens,
+      accountExternalId: "101",
+      videoPath: videoMp4,
+      fields: { format: "reel", caption: "Auto large" },
+    });
+    assert.equal(res.externalId, "reel-auto-url");
+    assert.match(seenFileUrl, /^https:\/\/media\.example\.com\/media\/[A-Za-z0-9_-]+$/);
+    assert.equal(await store.consume(seenFileUrl.split("/media/")[1]!), null);
+  }
+
+  // 3) Explicit "auto" mode: uses binary rupload when file <= ruploadMaxMb even with mediaUrls set
+  {
+    calls.length = 0;
+    const { adapter } = makeAdapter({ uploadMode: "auto", ruploadMaxMb: 15 });
+    handler = (req) => {
+      if (req.method === "POST" && req.path === "/graph/v27.0/101/video_reels") {
+        const form = new URLSearchParams(req.body);
+        if (form.get("upload_phase") === "start") {
+          return { json: { video_id: "reel-auto-bin", upload_url: `${base}/rupload/video-upload/v27.0/reel-auto-bin` } };
+        }
+        return { json: { success: true } };
+      }
+      if (req.method === "POST" && req.path === "/rupload/video-upload/v27.0/reel-auto-bin") {
+        assert.equal(req.headers.file_url, undefined);
+        assert.equal(req.headers["content-type"], "application/octet-stream");
+        assert.equal(req.body, "fake-facebook-video-bytes");
+        return { json: { success: true } };
+      }
+      if (req.method === "GET" && req.path.startsWith("/graph/v27.0/reel-auto-bin?")) {
+        return { json: { permalink_url: "/reel/reel-auto-bin/" } };
+      }
+      return { status: 404, json: {} };
+    };
+    const res = await adapter.publish({
+      tokens,
+      accountExternalId: "101",
+      videoPath: videoMp4,
+      fields: { format: "reel", caption: "Auto small" },
+    });
+    assert.equal(res.externalId, "reel-auto-bin");
+  }
+
+  // 4) Explicit "url" mode without mediaUrls fails with not_configured
+  {
+    const { adapter } = makeAdapter({ uploadMode: "url", withMedia: false });
+    await assert.rejects(
+      () =>
+        adapter.publish({
+          tokens,
+          accountExternalId: "101",
+          videoPath: videoMp4,
+          fields: { format: "reel", caption: "Url without media" },
+        }),
+      (e: unknown) => e instanceof PlatformError && e.code === "not_configured",
+    );
+  }
 });

@@ -117,18 +117,22 @@ subsequent job or worker never retries with an invalidated token.
 
 ## Phase 4 (Threads + Facebook Page): reuse apps/media and Meta app credentials
 - **Shared temporary media server (`apps/media`):** Threads only accepts video publishing through a public HTTPS
-  `video_url`, Facebook Page Videos (> 90s) require `file_url`, and Facebook Reels benefit from the same hybrid strategy
-  as Instagram (`rupload` binary for small files up to 15 MB, `file_url` via `apps/media` for larger files). Reusing the
-  existing Redis-backed `createMediaUrlProvider` keeps one isolated loopback service (`apps/media`) for Instagram,
-  Threads and Facebook without exposing the web UI or database.
+  `video_url`, and Facebook Page Videos (> 90s) require `file_url`. Reusing the existing Redis-backed
+  `createMediaUrlProvider` keeps one isolated loopback service (`apps/media`) for Instagram, Threads and Facebook
+  without exposing the web UI or database. `apps/media` also serves `GET`/`HEAD /robots.txt` (`Allow: /media/`,
+  `Disallow: /`, routed by Caddy) for fetchers that check robots rules on custom domains.
 - **Threads OAuth & automatic refresh:** Threads lives under its own use case (*Access the Threads API*) with separate
   `THREADS_APP_ID` / `THREADS_APP_SECRET` and 60-day long-lived tokens refreshed via `th_refresh_token` (using the
   long-lived token itself). The worker proactively refreshes Threads tokens whenever <= 7 days remain before expiry
   (`refreshBeforeExpiryMs`), so an active account never lets its token lapse.
-- **Facebook Page dual mode (Reel vs Page Video):** Reels cover short vertical videos (3s to 90s, default mode) via
-  `video_reels` + hybrid `rupload`/`file_url`, while longer videos (> 90s) switch cleanly to `graph-video/{page_id}/videos`
-  (`format: "video"`). Each shared Page stores its own non-expiring Page Access Token (`expiresAt: null`), checked twice
-  a day by the worker alongside Instagram tokens.
+- **Facebook Page dual mode (Reel binary `rupload` default vs Page Video):** Reels cover short vertical videos (3s to
+  90s, default mode) via `video_reels`. In real runs (2026-12-09 / 2026-12-23), Facebook's `file_url` fetcher rejected
+  quick Cloudflare tunnel URLs (`*.trycloudflare.com`) with `HTTP 422 / 403 Restricted by robots.txt.` before ever
+  reaching `apps/media`, whereas direct binary `rupload` (`rupload.facebook.com/video-upload/...`) published on the
+  first attempt with no tunnel needed. `FACEBOOK_UPLOAD_MODE` therefore defaults to **`rupload`**; `auto` and `url`
+  remain available as opt-in modes for custom VPS domains. Longer Page Videos (> 90s, `format: "video"`) continue to
+  use `graph-video/{page_id}/videos` with `file_url` via `MEDIA_PUBLIC_URL`. Each shared Page stores its own
+  non-expiring Page Access Token (`expiresAt: null`), checked twice a day by the worker alongside Instagram tokens.
 
 ## Docker
 Postgres and Redis are not published on the host. Locally, `web` publishes `WEB_PORT` and `media` binds only to

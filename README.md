@@ -6,16 +6,16 @@ You upload the video once and write the title and description once. Fanout build
 (rule-based templates, or the Claude API if you opt in), you review them, and you publish now or schedule it.
 Everything runs on your own machine or VPS and costs nothing by default.
 
-> **Status: Phases 1 (YouTube) and 2 (Instagram Reels) done and validated end-to-end; Phase 3 (TikTok) and Phase 4
-> (Threads + Facebook Page) implemented and tested against local fakes only (awaiting real runs).** Login, YouTube
-> publishing, Instagram Reels publishing (Unified Login, hybrid `rupload` + `apps/media` `video_url`, `remoteRef`
-> resume), text adaptation, a publish queue with retries, scheduling, post deletion, a status panel and video cleanup
-> work. TikTok (Login Kit v2, chunked `FILE_UPLOAD`, audit-ready Direct Post UX guidelines + Inbox/Draft), Threads
-> (`graph.threads.net`, 60-day auto-refreshing tokens, `video_url` via `apps/media`) and Facebook Page (Reels 3s–90s via
-> hybrid `rupload`/`file_url` + Page Videos > 90s via `graph-video`) are implemented and covered by automated tests
-> against local fakes: follow [docs/manual-steps.md](docs/manual-steps.md),
-> [docs/phase3-real-test.md](docs/phase3-real-test.md) and [docs/phase4-real-test.md](docs/phase4-real-test.md) for the
-> real runs.
+> **Status: Phases 1 (YouTube), 2 (Instagram Reels) and 4 (Threads and Facebook Page) done and validated end-to-end;
+> Phase 3 (TikTok) implemented and tested against a local fake only (awaiting a real run).** Login, YouTube publishing,
+> Instagram Reels publishing (Unified Login, hybrid `rupload` + `apps/media` `video_url`, `remoteRef` resume), Threads
+> publishing (`graph.threads.net`, 60-day auto-refreshing tokens, `video_url` via `apps/media`), Facebook Page
+> publishing (Reels 3s–90s via binary `rupload` by default, with optional `file_url` for custom VPS domains, plus Page
+> Videos > 90s via `graph-video`), text adaptation, copyable post texts, a publish queue with retries, scheduling, post
+> deletion, a status panel and video cleanup work. TikTok (Login Kit v2, chunked `FILE_UPLOAD`, audit-ready Direct Post
+> UX guidelines + Inbox/Draft) is implemented and covered by automated tests against a local fake: follow
+> [docs/manual-steps.md](docs/manual-steps.md) and [docs/phase3-real-test.md](docs/phase3-real-test.md) for the real
+> TikTok run (see [docs/phase4-run-log.md](docs/phase4-run-log.md) for the Phase 4 acceptance record).
 
 ## How it works
 
@@ -176,7 +176,8 @@ Short version (details and sources in [docs/platform-approvals.md](docs/platform
   account). MP4/MOV up to 1 GB and 5 minutes, 500 chars/UTF-8 bytes, 250 posts/24h; requires `MEDIA_PUBLIC_URL` for
   video publishing.
 - **Facebook Page:** reuses `META_APP_ID` / `META_APP_SECRET` (`FACEBOOK_CONFIG_ID` optional). Works in development mode
-  for Pages you manage (Standard Access). Reels: 3s to 90s, 30/24h (hybrid `rupload` / `file_url`); Page Videos (> 90s)
+  for Pages you manage (Standard Access). Reels: 3s to 90s, 30/24h (binary `rupload` by default via
+  `FACEBOOK_UPLOAD_MODE=rupload`; `auto`/`url` `file_url` modes optional for custom VPS domains); Page Videos (> 90s)
   use `graph-video` and `MEDIA_PUBLIC_URL`.
 
 ## Security notes
@@ -198,7 +199,8 @@ Short version (details and sources in [docs/platform-approvals.md](docs/platform
 - [docs/phase2-real-test.md](docs/phase2-real-test.md): script and open questions for the first real Instagram run.
 - [docs/phase2-run-log.md](docs/phase2-run-log.md): record of the Phase 2 acceptance run.
 - [docs/phase3-real-test.md](docs/phase3-real-test.md): script and open questions for the first real TikTok run.
-- [docs/phase4-real-test.md](docs/phase4-real-test.md): script and open questions for the first real Threads and Facebook Page runs.
+- [docs/phase4-real-test.md](docs/phase4-real-test.md): script and verified findings for the real Threads and Facebook Page runs.
+- [docs/phase4-run-log.md](docs/phase4-run-log.md): record of the Phase 4 acceptance run (Threads and Facebook Page).
 
 ## License
 

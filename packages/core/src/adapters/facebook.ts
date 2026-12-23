@@ -28,8 +28,8 @@ import {
  *   1. Reel (format: "reel", default — 3s to 90s, 30 Reels/24h):
  *      - POST graph /{version}/{page_id}/video_reels (upload_phase=start) -> { video_id, upload_url }
  *      - POST upload_url (validated against rupload origin) with Authorization: OAuth <page_token>:
- *        * file_url header (temporary apps/media link) when mediaUrls is configured and mode=url or file > ruploadMaxMb
- *        * binary stream (offset: 0, file_size, application/octet-stream) otherwise
+ *        * binary stream (offset: 0, file_size, application/octet-stream) by default (FACEBOOK_UPLOAD_MODE=rupload)
+ *        * file_url header (temporary apps/media link) when explicitly enabled (mode=url, or mode=auto with file > ruploadMaxMb and mediaUrls)
  *      - POST graph /{version}/{page_id}/video_reels (upload_phase=finish, video_id, video_state=PUBLISHED, description, title?)
  *      - GET graph /{version}/{video_id}?fields=status,permalink_url (best-effort permalink)
  *   2. Page Video (format: "video" — for videos > 90s):
@@ -55,7 +55,7 @@ export interface FacebookOptions {
   sleep?: (ms: number) => Promise<void>;
   /** Provider of temporary HTTPS links served by apps/media. */
   mediaUrls?: InstagramMediaUrls;
-  /** Override FACEBOOK_UPLOAD_MODE ("auto" | "url" | "rupload"). */
+  /** Override FACEBOOK_UPLOAD_MODE ("rupload" | "auto" | "url"; default "rupload"). */
   uploadMode?: FacebookUploadMode;
   /** Override FACEBOOK_RUPLOAD_MAX_MB (default 15 MB). */
   ruploadMaxMb?: number;
@@ -76,9 +76,9 @@ const DEFAULT_API_VERSION = "v27.0";
 const SHORT_TOKEN_THRESHOLD_SECONDS = 30 * 86_400;
 
 export function facebookUploadMode(env: NodeJS.ProcessEnv = process.env): FacebookUploadMode {
-  const raw = (env.FACEBOOK_UPLOAD_MODE ?? "auto").trim().toLowerCase();
+  const raw = (env.FACEBOOK_UPLOAD_MODE ?? "rupload").trim().toLowerCase();
   if (raw === "url" || raw === "rupload" || raw === "auto") return raw;
-  return "auto";
+  return "rupload";
 }
 
 export function facebookRuploadMaxMb(env: NodeJS.ProcessEnv = process.env): number {
