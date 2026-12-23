@@ -81,6 +81,36 @@ upload protocol against a local fake HTTP server.
 Only Caddy is exposed to the internet. The session cookie is marked `Secure` in this mode. Keep the VPS firewall
 closed for everything except 22, 80 and 443.
 
+### Behind an existing reverse proxy (Docker)
+
+If your VPS already runs a reverse proxy container (such as Caddy) on a shared Docker network, use `docker-compose.proxy.yml`
+instead of `docker-compose.prod.yml`. Set `PROXY_NETWORK` in `.env` (defaults to `proxy`), keep `APP_URL` and
+`MEDIA_PUBLIC_URL` pointing to `https://fanout.example.com`, and start with:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.proxy.yml up -d --build
+```
+
+Only `web` (network alias `fanout-web`) and `media` (network alias `fanout-media`) join the external proxy network, with
+no host ports published; `postgres`, `redis` and `worker` stay on the internal network. Example Caddyfile block:
+
+```caddyfile
+fanout.example.com {
+	# Large video uploads: no body limit here (the app enforces MAX_UPLOAD_MB).
+	request_body {
+		max_size 0
+	}
+	@media path /media/* /robots.txt
+	handle @media {
+		reverse_proxy fanout-media:3100
+	}
+	handle {
+		encode gzip
+		reverse_proxy fanout-web:3000
+	}
+}
+```
+
 ## Create Google credentials (YouTube)
 
 You need a Google Cloud project of your own. It is free.

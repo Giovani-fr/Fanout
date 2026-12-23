@@ -1,0 +1,28 @@
+# VPS setup behind an existing Docker reverse proxy (Caddy, Traefik, Nginx, etc.):
+#   docker compose -f docker-compose.yml -f docker-compose.proxy.yml up -d --build
+# Requires an existing external Docker network (PROXY_NETWORK, default "proxy").
+# Only web (alias: fanout-web) and media (alias: fanout-media) join the proxy network;
+# postgres, redis and worker stay strictly on the internal default network.
+services:
+  web:
+    ports: !reset []
+    environment:
+      SESSION_COOKIE_SECURE: "true"
+    networks:
+      default: {}
+      proxy:
+        aliases:
+          - fanout-web
+
+  media:
+    ports: !reset []
+    networks:
+      default: {}
+      proxy:
+        aliases:
+          - fanout-media
+
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:-proxy}
