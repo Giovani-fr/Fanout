@@ -9,8 +9,8 @@ dist/
 !.env.example
 
 # Local data
-data/
-uploads/
+/data/
+/uploads/
 *.log
 .DS_Store
 Thumbs.db
