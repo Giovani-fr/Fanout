@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { loadPostView } from "@/lib/post-view";
+import { AppHeader } from "../../app-header";
 import { PostStatus } from "./post-status";
 import { PostTexts } from "./post-texts";
 
@@ -9,16 +10,12 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
   const view = await loadPostView((await params).id);
   if (!view) notFound();
   return (
-    <main style={{ padding: 32, maxWidth: 760 }}>
-      <p>
-        <a href="/">← Home</a>
-      </p>
-      <h1>{view.title}</h1>
-      <p>
-        <small>Created {new Date(view.createdAt).toLocaleString()}</small>
-      </p>
-      <PostStatus initial={view} />
-      <PostTexts post={view} />
-    </main>
+    <>
+      <AppHeader />
+      <main className="page-container stack-lg">
+        <PostStatus initial={view} />
+        <PostTexts post={view} />
+      </main>
+    </>
   );
 }

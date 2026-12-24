@@ -8,11 +8,11 @@ export const PLATFORM_LABEL: Record<TargetView["platform"], string> = {
   FACEBOOK: "Facebook",
 };
 
-const COLORS: Record<TargetView["status"], string> = {
-  PENDING: "#8a6d00",
-  UPLOADING: "#0b5cad",
-  PUBLISHED: "#1a7f37",
-  ERROR: "#b3261e",
+const STATUS_CLASS: Record<TargetView["status"], string> = {
+  PENDING: "badge badge-pending",
+  UPLOADING: "badge badge-uploading",
+  PUBLISHED: "badge badge-published",
+  ERROR: "badge badge-error",
 };
 
 export function statusText(t: TargetView, scheduledAt: string | null): string {
@@ -24,10 +24,19 @@ export function statusText(t: TargetView, scheduledAt: string | null): string {
   return "Error";
 }
 
-export function StatusBadge({ target, scheduledAt }: { target: TargetView; scheduledAt: string | null }) {
+export function StatusBadge({
+  target,
+  scheduledAt,
+  showPlatform = true,
+}: {
+  target: TargetView;
+  scheduledAt: string | null;
+  showPlatform?: boolean;
+}) {
   return (
-    <span style={{ color: COLORS[target.status], fontWeight: 600 }}>
-      {PLATFORM_LABEL[target.platform]}: {statusText(target, scheduledAt)}
+    <span className={STATUS_CLASS[target.status]}>
+      <span className="badge-dot" aria-hidden="true" />
+      {showPlatform ? `${PLATFORM_LABEL[target.platform]}: ${statusText(target, scheduledAt)}` : statusText(target, scheduledAt)}
     </span>
   );
 }

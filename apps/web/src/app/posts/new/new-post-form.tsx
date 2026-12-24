@@ -30,14 +30,12 @@ const PRIVACY_LABELS: Record<string, string> = {
 const MUSIC_USAGE_URL = "https://www.tiktok.com/legal/page/global/music-usage-confirmation/en";
 const BRANDED_CONTENT_URL = "https://www.tiktok.com/legal/page/global/bc-policy/en";
 
-const box = { display: "block", width: "100%", padding: 8, boxSizing: "border-box" as const };
-const label = { display: "block", marginTop: 12 };
-
 function Counter({ value, max }: { value: string; max: number }) {
+  const over = value.length > max;
   return (
-    <small style={{ color: value.length > max ? "crimson" : "gray" }}>
+    <span className={`counter${over ? " counter-over" : ""}`}>
       {value.length}/{max}
-    </small>
+    </span>
   );
 }
 
@@ -45,10 +43,11 @@ const utf8Bytes = (s: string) => new TextEncoder().encode(s).length;
 
 function ByteCounter({ value, max }: { value: string; max: number }) {
   const bytes = utf8Bytes(value);
+  const over = bytes > max || value.length > max;
   return (
-    <small style={{ color: bytes > max || value.length > max ? "crimson" : "gray" }}>
+    <span className={`counter${over ? " counter-over" : ""}`}>
       {bytes}/{max}
-    </small>
+    </span>
   );
 }
 
@@ -62,7 +61,7 @@ function formatDuration(sec: number): string {
 export function NewPostForm({
   aiAvailable,
   accounts,
-  defaultPrivacy,
+  defaultPrivacy: _defaultPrivacy,
   defaultCleanup,
   defaultTikTokMode = "direct",
 }: {
@@ -72,6 +71,7 @@ export function NewPostForm({
   defaultCleanup: { policy: "NOW" | "AFTER_DAYS" | "NEVER"; days: number };
   defaultTikTokMode?: "direct" | "inbox";
 }) {
+  void _defaultPrivacy;
   const [uploadId, setUploadId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -252,16 +252,21 @@ export function NewPostForm({
 
   if (savedId) {
     return (
-      <div>
-        <p>
-          ✔ Post saved. <a href={`/posts/${savedId}`}>View status</a>
-        </p>
+      <section className="card stack-md">
+        <div className="alert alert-success">
+          <span>
+            ✔ <strong>Post saved.</strong> Your video is queued for publishing.
+          </span>
+          <a href={`/posts/${savedId}`} className="btn btn-primary btn-sm">
+            View status
+          </a>
+        </div>
         {savedWarnings.map((w) => (
-          <p key={w} style={{ color: "darkorange" }}>
-            <small>{w}</small>
+          <p key={w} className="alert alert-warning">
+            {w}
           </p>
         ))}
-      </div>
+      </section>
     );
   }
 
@@ -305,486 +310,669 @@ export function NewPostForm({
   const selectedTikTokAccount = accounts.TIKTOK.find((a) => a.id === ttAccountId);
   const brandedContentActive = ttCommercial && ttBrandContent;
 
-  return (
-    <div>
-      <h2>1. Video</h2>
-      <UploadField onDone={(id) => setUploadId(id)} />
+  const tabEnabled: Record<Tab, boolean> = {
+    YOUTUBE: toYoutube,
+    INSTAGRAM: toInstagram,
+    TIKTOK: toTiktok,
+    THREADS: toThreads,
+    FACEBOOK: toFacebook,
+  };
 
-      <h2>2. Base text</h2>
-      <label style={label}>
-        Title
-        <input style={box} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Recipe tutorial" />
-      </label>
-      <label style={label}>
-        Description
-        <textarea style={box} rows={4} value={description} onChange={(e) => setDescription(e.target.value)} />
-      </label>
-      <label style={label}>
-        Hashtags
-        <input style={box} value={hashtags} onChange={(e) => setHashtags(e.target.value)} placeholder="#recipe #cooking" />
-      </label>
-      <p>
-        <button type="button" onClick={generate} disabled={busy || !title.trim()}>
-          Generate versions
-        </button>{" "}
-        {aiAvailable && (
-          <label>
-            <input type="checkbox" checked={useAi} onChange={(e) => setUseAi(e.target.checked)} /> Rewrite with AI
-          </label>
-        )}{" "}
-        {mode && <small>mode: {mode === "ai" ? "AI (Claude)" : "templates"}</small>}
-        {notice && <small style={{ color: "darkorange" }}> {notice}</small>}
-      </p>
+  return (
+    <div className="stack-lg">
+      <section className="step-card">
+        <div className="step-header">
+          <span className="step-number" aria-hidden="true">1</span>
+          <h2>Video</h2>
+        </div>
+        <UploadField onDone={(id) => setUploadId(id)} />
+      </section>
+
+      <section className="step-card">
+        <div className="step-header">
+          <span className="step-number" aria-hidden="true">2</span>
+          <h2>Base text</h2>
+        </div>
+
+        <label className="field">
+          <span className="field-label">Title</span>
+          <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Recipe tutorial" />
+        </label>
+
+        <label className="field">
+          <span className="field-label">Description</span>
+          <textarea className="textarea" rows={4} value={description} onChange={(e) => setDescription(e.target.value)} />
+        </label>
+
+        <label className="field">
+          <span className="field-label">Hashtags</span>
+          <input className="input" value={hashtags} onChange={(e) => setHashtags(e.target.value)} placeholder="#recipe #cooking" />
+        </label>
+
+        <div className="inline-actions">
+          <button type="button" className="btn btn-primary" onClick={generate} disabled={busy || !title.trim()}>
+            Generate versions
+          </button>
+
+          {aiAvailable && (
+            <label className="check-row">
+              <input type="checkbox" checked={useAi} onChange={(e) => setUseAi(e.target.checked)} />
+              <span>Rewrite with AI</span>
+            </label>
+          )}
+
+          {mode && <span className="badge badge-neutral">mode: {mode === "ai" ? "AI (Claude)" : "templates"}</span>}
+        </div>
+
+        {notice && <p className="alert alert-warning">{notice}</p>}
+      </section>
 
       {versions && (
         <>
-          <h2>3. Review by platform</h2>
-          <div role="tablist" style={{ display: "flex", gap: 8 }}>
-            {(["YOUTUBE", "INSTAGRAM", "TIKTOK", "THREADS", "FACEBOOK"] as Tab[]).map((t) => (
-              <button key={t} type="button" onClick={() => setTab(t)} style={{ fontWeight: tab === t ? "bold" : "normal" }}>
-                {t === "YOUTUBE" ? "YouTube" : t === "INSTAGRAM" ? "Instagram" : t === "TIKTOK" ? "TikTok" : t === "THREADS" ? "Threads" : "Facebook"}
-              </button>
-            ))}
-          </div>
-
-          {tab === "YOUTUBE" && (
-            <div>
-              <label style={label}>
-                <input type="checkbox" checked={toYoutube} disabled={accounts.YOUTUBE.length === 0} onChange={(e) => setToYoutube(e.target.checked)} /> Publish to YouTube
-              </label>
-              <label style={label}>
-                Channel{" "}
-                {accounts.YOUTUBE.length === 0 ? (
-                  <a href="/accounts">Connect a YouTube account first</a>
-                ) : (
-                  <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-                    {accounts.YOUTUBE.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.displayName}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </label>
-              <label style={label}>
-                Title <Counter value={versions.YOUTUBE.title} max={LIMITS.youtube.title} />
-                <input style={box} value={versions.YOUTUBE.title} onChange={(e) => patch("YOUTUBE", { title: e.target.value })} />
-              </label>
-              <label style={label}>
-                Description
-                <textarea
-                  style={box}
-                  rows={6}
-                  value={versions.YOUTUBE.description}
-                  onChange={(e) => patch("YOUTUBE", { description: e.target.value })}
-                />
-              </label>
-              <label style={label}>
-                SEO tags (comma separated)
-                <input style={box} value={ytTags} onChange={(e) => setYtTags(e.target.value)} />
-              </label>
-              <label style={label}>
-                Hashtags
-                <input
-                  style={box}
-                  value={formatHashtags(versions.YOUTUBE.hashtags)}
-                  onChange={(e) => patch("YOUTUBE", { hashtags: parseHashtags(e.target.value) })}
-                />
-              </label>
-              <label style={label}>
-                Visibility{" "}
-                <select value={versions.YOUTUBE.privacy} onChange={(e) => patch("YOUTUBE", { privacy: e.target.value as Privacy })}>
-                  <option value="private">Private</option>
-                  <option value="unlisted">Unlisted</option>
-                  <option value="public">Public</option>
-                </select>
-              </label>
+          <section className="step-card">
+            <div className="step-header">
+              <span className="step-number" aria-hidden="true">3</span>
+              <h2>Platforms</h2>
             </div>
-          )}
 
-          {tab === "INSTAGRAM" && (
-            <div>
-              <label style={label}>
-                <input type="checkbox" checked={toInstagram} disabled={accounts.INSTAGRAM.length === 0} onChange={(e) => setToInstagram(e.target.checked)} /> Publish to Instagram as a Reel
-              </label>
-              <label style={label}>
-                Account{" "}
-                {accounts.INSTAGRAM.length === 0 ? (
-                  <a href="/accounts">Connect an Instagram account first</a>
-                ) : (
-                  <select value={igAccountId} onChange={(e) => setIgAccountId(e.target.value)}>
-                    {accounts.INSTAGRAM.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.displayName}
-                        {a.problem ? " (login needs reconnecting)" : ""}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </label>
-              {accounts.INSTAGRAM.find((a) => a.id === igAccountId)?.problem && (
-                <p role="alert" style={{ color: "crimson" }}>
-                  <small>{accounts.INSTAGRAM.find((a) => a.id === igAccountId)?.problem} Reconnect it on the Accounts page.</small>
-                </p>
-              )}
-              <p>
-                <small>
-                  Reels: MP4 or MOV up to 300 MB, 3 seconds to 15 minutes, 9:16 recommended, index (moov) at the start of the file. The
-                  hashtags go inside the caption.
-                </small>
-              </p>
-              <label style={label}>
-                Caption <Counter value={versions.INSTAGRAM.caption} max={LIMITS.instagram.caption} />
-                <textarea style={box} rows={6} value={versions.INSTAGRAM.caption} onChange={(e) => patch("INSTAGRAM", { caption: e.target.value })} />
-              </label>
+            <div role="tablist" className="platform-tabs" aria-label="Platforms">
+              {(["YOUTUBE", "INSTAGRAM", "TIKTOK", "THREADS", "FACEBOOK"] as Tab[]).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === t}
+                  onClick={() => setTab(t)}
+                  className={`platform-tab${tab === t ? " platform-tab-active" : ""}`}
+                >
+                  <span className={`tab-dot${tabEnabled[t] ? " tab-dot-enabled" : ""}`} aria-hidden="true" />
+                  {t === "YOUTUBE"
+                    ? "YouTube"
+                    : t === "INSTAGRAM"
+                      ? "Instagram"
+                      : t === "TIKTOK"
+                        ? "TikTok"
+                        : t === "THREADS"
+                          ? "Threads"
+                          : "Facebook"}
+                </button>
+              ))}
             </div>
-          )}
 
-          {tab === "TIKTOK" && (
-            <div>
-              <label style={label}>
-                <input
-                  type="checkbox"
-                  checked={toTiktok}
-                  disabled={accounts.TIKTOK.length === 0}
-                  onChange={(e) => setToTiktok(e.target.checked)}
-                />{" "}
-                Publish to TikTok
-              </label>
-              <label style={label}>
-                Account{" "}
-                {accounts.TIKTOK.length === 0 ? (
-                  <a href="/accounts">Connect a TikTok account first</a>
-                ) : (
-                  <select value={ttAccountId} onChange={(e) => setTtAccountId(e.target.value)}>
-                    {accounts.TIKTOK.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.displayName}
-                        {a.problem ? " (login needs reconnecting)" : ""}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </label>
+            {tab === "YOUTUBE" && (
+              <div className="platform-panel">
+                <div className="platform-panel-head">
+                  <label className={`check-row${accounts.YOUTUBE.length === 0 ? " check-row-disabled" : ""}`}>
+                    <input
+                      type="checkbox"
+                      checked={toYoutube}
+                      disabled={accounts.YOUTUBE.length === 0}
+                      onChange={(e) => setToYoutube(e.target.checked)}
+                    />
+                    <span>Publish to YouTube</span>
+                  </label>
 
-              {selectedTikTokAccount?.problem && (
-                <p role="alert" style={{ color: "crimson" }}>
-                  <small>
-                    {selectedTikTokAccount.problem} <a href="/accounts">Reconnect on Accounts</a>
-                  </small>
-                </p>
-              )}
-
-              {toTiktok && ttLoading && (
-                <p>
-                  <small>Loading TikTok creator info...</small>
-                </p>
-              )}
-
-              {toTiktok && ttInfoError && (
-                <p role="alert" style={{ color: "crimson" }}>
-                  <small>
-                    {ttInfoError}{" "}
-                    {ttReauthRequired && <a href="/accounts">Reconnect TikTok</a>}
-                  </small>
-                </p>
-              )}
-
-              {toTiktok && ttInfo && (
-                <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10, padding: 8, border: "1px solid #ddd" }}>
-                  {ttInfo.creatorAvatarUrl && (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={ttInfo.creatorAvatarUrl} alt="" width={36} height={36} style={{ borderRadius: "50%" }} />
-                  )}
-                  <div>
-                    <div>
-                      <strong>{ttInfo.creatorNickname || ttInfo.creatorUsername || selectedTikTokAccount?.displayName}</strong>
-                      {ttInfo.creatorUsername && <span> (@{ttInfo.creatorUsername})</span>}
-                    </div>
-                    {ttInfo.maxVideoPostDurationSec !== null && (
-                      <small>Max video duration: {formatDuration(ttInfo.maxVideoPostDurationSec)}</small>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              <div style={{ marginTop: 12 }}>
-                <label>
-                  <input type="radio" checked={ttMode === "direct"} onChange={() => setTtMode("direct")} /> Direct Post
-                </label>{" "}
-                <label>
-                  <input type="radio" checked={ttMode === "inbox"} onChange={() => setTtMode("inbox")} /> Inbox (Draft)
-                </label>
-              </div>
-
-              <label style={label}>
-                Caption <Counter value={versions.TIKTOK.caption} max={LIMITS.tiktok.caption} />
-                <textarea style={box} rows={5} value={versions.TIKTOK.caption} onChange={(e) => patch("TIKTOK", { caption: e.target.value })} />
-              </label>
-
-              {ttMode === "inbox" ? (
-                <p>
-                  <small>
-                    Inbox mode sends the video to your TikTok app drafts without caption or privacy settings. You can copy the caption above
-                    from the post status page once uploaded.
-                  </small>
-                </p>
-              ) : (
-                toTiktok && (
-                  <div style={{ marginTop: 12 }}>
-                    <label style={label}>
-                      Privacy{" "}
-                      <select value={ttPrivacy} onChange={(e) => setTtPrivacy(e.target.value)} disabled={!ttInfo}>
-                        <option value="">-- Select privacy --</option>
-                        {(ttInfo?.privacyLevelOptions ?? []).map((opt) => (
-                          <option key={opt} value={opt} disabled={brandedContentActive && opt === "SELF_ONLY"}>
-                            {PRIVACY_LABELS[opt] ?? opt}
+                  <label className="inline-actions">
+                    <span className="field-label">Channel</span>
+                    {accounts.YOUTUBE.length === 0 ? (
+                      <a href="/accounts">Connect a YouTube account first</a>
+                    ) : (
+                      <select className="select select-inline" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+                        {accounts.YOUTUBE.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.displayName}
                           </option>
                         ))}
                       </select>
-                    </label>
+                    )}
+                  </label>
+                </div>
 
-                    <fieldset style={{ marginTop: 12, padding: 10, border: "1px solid #ddd" }}>
-                      <legend>Interactions</legend>
-                      <label style={{ display: "block" }}>
-                        <input
-                          type="checkbox"
-                          checked={ttAllowComment && !ttInfo?.commentDisabled}
-                          disabled={!ttInfo || ttInfo.commentDisabled}
-                          onChange={(e) => setTtAllowComment(e.target.checked)}
-                        />{" "}
-                        Allow Comment {ttInfo?.commentDisabled && <small>(disabled in creator settings)</small>}
-                      </label>
-                      <label style={{ display: "block" }}>
-                        <input
-                          type="checkbox"
-                          checked={ttAllowDuet && !ttInfo?.duetDisabled}
-                          disabled={!ttInfo || ttInfo.duetDisabled}
-                          onChange={(e) => setTtAllowDuet(e.target.checked)}
-                        />{" "}
-                        Allow Duet {ttInfo?.duetDisabled && <small>(disabled in creator settings)</small>}
-                      </label>
-                      <label style={{ display: "block" }}>
-                        <input
-                          type="checkbox"
-                          checked={ttAllowStitch && !ttInfo?.stitchDisabled}
-                          disabled={!ttInfo || ttInfo.stitchDisabled}
-                          onChange={(e) => setTtAllowStitch(e.target.checked)}
-                        />{" "}
-                        Allow Stitch {ttInfo?.stitchDisabled && <small>(disabled in creator settings)</small>}
-                      </label>
-                    </fieldset>
-
-                    <fieldset style={{ marginTop: 12, padding: 10, border: "1px solid #ddd" }}>
-                      <legend>Commercial content</legend>
-                      <label style={{ display: "block" }}>
-                        <input
-                          type="checkbox"
-                          checked={ttCommercial}
-                          onChange={(e) => {
-                            const next = e.target.checked;
-                            setTtCommercial(next);
-                            if (!next) {
-                              setTtBrandOrganic(false);
-                              setTtBrandContent(false);
-                            }
-                          }}
-                        />{" "}
-                        Commercial content disclosure (promote yourself, a brand or a third party)
-                      </label>
-                      {ttCommercial && (
-                        <div style={{ marginLeft: 20, marginTop: 6 }}>
-                          <label style={{ display: "block" }}>
-                            <input
-                              type="checkbox"
-                              checked={ttBrandOrganic}
-                              onChange={(e) => setTtBrandOrganic(e.target.checked)}
-                            />{" "}
-                            Your brand <small>(promotes your own business or product)</small>
-                          </label>
-                          <label style={{ display: "block" }}>
-                            <input
-                              type="checkbox"
-                              checked={ttBrandContent}
-                              onChange={(e) => {
-                                const next = e.target.checked;
-                                setTtBrandContent(next);
-                                if (next && ttPrivacy === "SELF_ONLY") setTtPrivacy("");
-                              }}
-                            />{" "}
-                            Branded content <small>(promotes a third party; cannot be private / Only me)</small>
-                          </label>
-                        </div>
-                      )}
-                    </fieldset>
-
-                    <label style={{ display: "block", marginTop: 12 }}>
-                      <input type="checkbox" checked={ttConsent} onChange={(e) => setTtConsent(e.target.checked)} />{" "}
-                      {brandedContentActive ? (
-                        <>
-                          By posting, you agree to TikTok&apos;s{" "}
-                          <a href={BRANDED_CONTENT_URL} target="_blank" rel="noreferrer">
-                            Branded Content Policy
-                          </a>{" "}
-                          and{" "}
-                          <a href={MUSIC_USAGE_URL} target="_blank" rel="noreferrer">
-                            Music Usage Confirmation
-                          </a>
-                          .
-                        </>
-                      ) : (
-                        <>
-                          By posting, you agree to TikTok&apos;s{" "}
-                          <a href={MUSIC_USAGE_URL} target="_blank" rel="noreferrer">
-                            Music Usage Confirmation
-                          </a>
-                          .
-                        </>
-                      )}
-                    </label>
-                  </div>
-                )
-              )}
-            </div>
-          )}
-
-          {tab === "THREADS" && (
-            <div>
-              <label style={label}>
-                <input
-                  type="checkbox"
-                  checked={toThreads}
-                  disabled={accounts.THREADS.length === 0}
-                  onChange={(e) => setToThreads(e.target.checked)}
-                />{" "}
-                Publish to Threads
-              </label>
-              <label style={label}>
-                Account{" "}
-                {accounts.THREADS.length === 0 ? (
-                  <a href="/accounts">Connect a Threads account first</a>
-                ) : (
-                  <select value={thAccountId} onChange={(e) => setThAccountId(e.target.value)}>
-                    {accounts.THREADS.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.displayName}
-                        {a.problem ? " (login needs reconnecting)" : ""}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </label>
-              {accounts.THREADS.find((a) => a.id === thAccountId)?.problem && (
-                <p role="alert" style={{ color: "crimson" }}>
-                  <small>{accounts.THREADS.find((a) => a.id === thAccountId)?.problem} Reconnect it on the Accounts page.</small>
-                </p>
-              )}
-              <p>
-                <small>
-                  Threads video: MP4 or MOV up to 1 GB and 5 minutes. Publishing video on Threads uses <code>MEDIA_PUBLIC_URL</code> (temporary
-                  HTTPS link via <code>apps/media</code>). Hashtags go inside the text (up to 500 characters / UTF-8 bytes).
-                </small>
-              </p>
-              <label style={label}>
-                Text <ByteCounter value={versions.THREADS.caption} max={LIMITS.threads.caption} />
-                <textarea style={box} rows={5} value={versions.THREADS.caption} onChange={(e) => patch("THREADS", { caption: e.target.value })} />
-              </label>
-            </div>
-          )}
-
-          {tab === "FACEBOOK" && (
-            <div>
-              <label style={label}>
-                <input
-                  type="checkbox"
-                  checked={toFacebook}
-                  disabled={accounts.FACEBOOK.length === 0}
-                  onChange={(e) => setToFacebook(e.target.checked)}
-                />{" "}
-                Publish to Facebook Page
-              </label>
-              <label style={label}>
-                Page{" "}
-                {accounts.FACEBOOK.length === 0 ? (
-                  <a href="/accounts">Connect a Facebook Page first</a>
-                ) : (
-                  <select value={fbAccountId} onChange={(e) => setFbAccountId(e.target.value)}>
-                    {accounts.FACEBOOK.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.displayName}
-                        {a.problem ? " (login needs reconnecting)" : ""}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </label>
-              {accounts.FACEBOOK.find((a) => a.id === fbAccountId)?.problem && (
-                <p role="alert" style={{ color: "crimson" }}>
-                  <small>{accounts.FACEBOOK.find((a) => a.id === fbAccountId)?.problem} Reconnect it on the Accounts page.</small>
-                </p>
-              )}
-              <div style={{ marginTop: 12 }}>
-                <label style={{ display: "block" }}>
-                  <input type="radio" checked={fbFormat === "reel"} onChange={() => setFbFormat("reel")} /> Reel (up to 90s)
+                <label className="field">
+                  <span className="field-label">
+                    <span>Title</span>
+                    <Counter value={versions.YOUTUBE.title} max={LIMITS.youtube.title} />
+                  </span>
+                  <input
+                    className="input"
+                    value={versions.YOUTUBE.title}
+                    onChange={(e) => patch("YOUTUBE", { title: e.target.value })}
+                  />
                 </label>
-                <label style={{ display: "block", marginTop: 4 }}>
-                  <input type="radio" checked={fbFormat === "video"} onChange={() => setFbFormat("video")} /> Page Video (over 90s — uses{" "}
-                  <code>MEDIA_PUBLIC_URL</code>)
+
+                <label className="field">
+                  <span className="field-label">Description</span>
+                  <textarea
+                    className="textarea"
+                    rows={6}
+                    value={versions.YOUTUBE.description}
+                    onChange={(e) => patch("YOUTUBE", { description: e.target.value })}
+                  />
+                </label>
+
+                <label className="field">
+                  <span className="field-label">SEO tags (comma separated)</span>
+                  <input className="input" value={ytTags} onChange={(e) => setYtTags(e.target.value)} />
+                </label>
+
+                <label className="field">
+                  <span className="field-label">Hashtags</span>
+                  <input
+                    className="input"
+                    value={formatHashtags(versions.YOUTUBE.hashtags)}
+                    onChange={(e) => patch("YOUTUBE", { hashtags: parseHashtags(e.target.value) })}
+                  />
+                </label>
+
+                <label className="field">
+                  <span className="field-label">Visibility</span>
+                  <select
+                    className="select select-inline"
+                    value={versions.YOUTUBE.privacy}
+                    onChange={(e) => patch("YOUTUBE", { privacy: e.target.value as Privacy })}
+                  >
+                    <option value="private">Private</option>
+                    <option value="unlisted">Unlisted</option>
+                    <option value="public">Public</option>
+                  </select>
                 </label>
               </div>
-              <p>
-                <small>
+            )}
+
+            {tab === "INSTAGRAM" && (
+              <div className="platform-panel">
+                <div className="platform-panel-head">
+                  <label className={`check-row${accounts.INSTAGRAM.length === 0 ? " check-row-disabled" : ""}`}>
+                    <input
+                      type="checkbox"
+                      checked={toInstagram}
+                      disabled={accounts.INSTAGRAM.length === 0}
+                      onChange={(e) => setToInstagram(e.target.checked)}
+                    />
+                    <span>Publish to Instagram as a Reel</span>
+                  </label>
+
+                  <label className="inline-actions">
+                    <span className="field-label">Account</span>
+                    {accounts.INSTAGRAM.length === 0 ? (
+                      <a href="/accounts">Connect an Instagram account first</a>
+                    ) : (
+                      <select className="select select-inline" value={igAccountId} onChange={(e) => setIgAccountId(e.target.value)}>
+                        {accounts.INSTAGRAM.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.displayName}
+                            {a.problem ? " (login needs reconnecting)" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </label>
+                </div>
+
+                {accounts.INSTAGRAM.find((a) => a.id === igAccountId)?.problem && (
+                  <p role="alert" className="alert alert-error">
+                    {accounts.INSTAGRAM.find((a) => a.id === igAccountId)?.problem} Reconnect it on the Accounts page.
+                  </p>
+                )}
+
+                <p className="field-hint">
+                  Reels: MP4 or MOV up to 300 MB, 3 seconds to 15 minutes, 9:16 recommended, index (moov) at the start of the file. The
+                  hashtags go inside the caption.
+                </p>
+
+                <label className="field">
+                  <span className="field-label">
+                    <span>Caption</span>
+                    <Counter value={versions.INSTAGRAM.caption} max={LIMITS.instagram.caption} />
+                  </span>
+                  <textarea
+                    className="textarea"
+                    rows={6}
+                    value={versions.INSTAGRAM.caption}
+                    onChange={(e) => patch("INSTAGRAM", { caption: e.target.value })}
+                  />
+                </label>
+              </div>
+            )}
+
+            {tab === "TIKTOK" && (
+              <div className="platform-panel">
+                <div className="platform-panel-head">
+                  <label className={`check-row${accounts.TIKTOK.length === 0 ? " check-row-disabled" : ""}`}>
+                    <input
+                      type="checkbox"
+                      checked={toTiktok}
+                      disabled={accounts.TIKTOK.length === 0}
+                      onChange={(e) => setToTiktok(e.target.checked)}
+                    />
+                    <span>Publish to TikTok</span>
+                  </label>
+
+                  <label className="inline-actions">
+                    <span className="field-label">Account</span>
+                    {accounts.TIKTOK.length === 0 ? (
+                      <a href="/accounts">Connect a TikTok account first</a>
+                    ) : (
+                      <select className="select select-inline" value={ttAccountId} onChange={(e) => setTtAccountId(e.target.value)}>
+                        {accounts.TIKTOK.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.displayName}
+                            {a.problem ? " (login needs reconnecting)" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </label>
+                </div>
+
+                {selectedTikTokAccount?.problem && (
+                  <p role="alert" className="alert alert-error">
+                    <span>
+                      {selectedTikTokAccount.problem} <a href="/accounts">Reconnect on Accounts</a>
+                    </span>
+                  </p>
+                )}
+
+                {toTiktok && ttLoading && <p className="alert alert-info">Loading TikTok creator info...</p>}
+
+                {toTiktok && ttInfoError && (
+                  <p role="alert" className="alert alert-error">
+                    <span>
+                      {ttInfoError} {ttReauthRequired && <a href="/accounts">Reconnect TikTok</a>}
+                    </span>
+                  </p>
+                )}
+
+                {toTiktok && ttInfo && (
+                  <div className="tiktok-creator-card">
+                    {ttInfo.creatorAvatarUrl && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={ttInfo.creatorAvatarUrl} alt="" width={40} height={40} className="tiktok-avatar" />
+                    )}
+                    <div>
+                      <div className="tiktok-creator-name">
+                        {ttInfo.creatorNickname || ttInfo.creatorUsername || selectedTikTokAccount?.displayName}
+                        {ttInfo.creatorUsername && <span className="tiktok-creator-handle"> (@{ttInfo.creatorUsername})</span>}
+                      </div>
+                      {ttInfo.maxVideoPostDurationSec !== null && (
+                        <div className="tiktok-creator-meta">
+                          Max video duration: {formatDuration(ttInfo.maxVideoPostDurationSec)}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <div className="radio-group" role="radiogroup" aria-label="TikTok publish mode">
+                  <label className="check-row">
+                    <input type="radio" checked={ttMode === "direct"} onChange={() => setTtMode("direct")} />
+                    <span>Direct Post</span>
+                  </label>
+                  <label className="check-row">
+                    <input type="radio" checked={ttMode === "inbox"} onChange={() => setTtMode("inbox")} />
+                    <span>Inbox (Draft)</span>
+                  </label>
+                </div>
+
+                <label className="field">
+                  <span className="field-label">
+                    <span>Caption</span>
+                    <Counter value={versions.TIKTOK.caption} max={LIMITS.tiktok.caption} />
+                  </span>
+                  <textarea
+                    className="textarea"
+                    rows={5}
+                    value={versions.TIKTOK.caption}
+                    onChange={(e) => patch("TIKTOK", { caption: e.target.value })}
+                  />
+                </label>
+
+                {ttMode === "inbox" ? (
+                  <p className="field-hint">
+                    Inbox mode sends the video to your TikTok app drafts without caption or privacy settings. You can copy the caption above
+                    from the post status page once uploaded.
+                  </p>
+                ) : (
+                  toTiktok && (
+                    <div className="stack-md">
+                      <label className="field">
+                        <span className="field-label">Privacy</span>
+                        <select
+                          className="select select-inline"
+                          value={ttPrivacy}
+                          onChange={(e) => setTtPrivacy(e.target.value)}
+                          disabled={!ttInfo}
+                        >
+                          <option value="">-- Select privacy --</option>
+                          {(ttInfo?.privacyLevelOptions ?? []).map((opt) => (
+                            <option key={opt} value={opt} disabled={brandedContentActive && opt === "SELF_ONLY"}>
+                              {PRIVACY_LABELS[opt] ?? opt}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <fieldset className="fieldset-card">
+                        <legend>Interactions</legend>
+                        <label className={`check-row${!ttInfo || ttInfo.commentDisabled ? " check-row-disabled" : ""}`}>
+                          <input
+                            type="checkbox"
+                            checked={ttAllowComment && !ttInfo?.commentDisabled}
+                            disabled={!ttInfo || ttInfo.commentDisabled}
+                            onChange={(e) => setTtAllowComment(e.target.checked)}
+                          />
+                          <span>
+                            Allow Comment{" "}
+                            {ttInfo?.commentDisabled && <span className="field-hint">(disabled in creator settings)</span>}
+                          </span>
+                        </label>
+                        <label className={`check-row${!ttInfo || ttInfo.duetDisabled ? " check-row-disabled" : ""}`}>
+                          <input
+                            type="checkbox"
+                            checked={ttAllowDuet && !ttInfo?.duetDisabled}
+                            disabled={!ttInfo || ttInfo.duetDisabled}
+                            onChange={(e) => setTtAllowDuet(e.target.checked)}
+                          />
+                          <span>
+                            Allow Duet {ttInfo?.duetDisabled && <span className="field-hint">(disabled in creator settings)</span>}
+                          </span>
+                        </label>
+                        <label className={`check-row${!ttInfo || ttInfo.stitchDisabled ? " check-row-disabled" : ""}`}>
+                          <input
+                            type="checkbox"
+                            checked={ttAllowStitch && !ttInfo?.stitchDisabled}
+                            disabled={!ttInfo || ttInfo.stitchDisabled}
+                            onChange={(e) => setTtAllowStitch(e.target.checked)}
+                          />
+                          <span>
+                            Allow Stitch{" "}
+                            {ttInfo?.stitchDisabled && <span className="field-hint">(disabled in creator settings)</span>}
+                          </span>
+                        </label>
+                      </fieldset>
+
+                      <fieldset className="fieldset-card">
+                        <legend>Commercial content</legend>
+                        <label className="check-row-top">
+                          <input
+                            type="checkbox"
+                            checked={ttCommercial}
+                            onChange={(e) => {
+                              const next = e.target.checked;
+                              setTtCommercial(next);
+                              if (!next) {
+                                setTtBrandOrganic(false);
+                                setTtBrandContent(false);
+                              }
+                            }}
+                          />
+                          <span>Commercial content disclosure (promote yourself, a brand or a third party)</span>
+                        </label>
+
+                        {ttCommercial && (
+                          <div className="sub-options">
+                            <label className="check-row-top">
+                              <input
+                                type="checkbox"
+                                checked={ttBrandOrganic}
+                                onChange={(e) => setTtBrandOrganic(e.target.checked)}
+                              />
+                              <span>
+                                <strong>Your brand</strong>{" "}
+                                <span className="field-hint">(promotes your own business or product)</span>
+                              </span>
+                            </label>
+                            <label className="check-row-top">
+                              <input
+                                type="checkbox"
+                                checked={ttBrandContent}
+                                onChange={(e) => {
+                                  const next = e.target.checked;
+                                  setTtBrandContent(next);
+                                  if (next && ttPrivacy === "SELF_ONLY") setTtPrivacy("");
+                                }}
+                              />
+                              <span>
+                                <strong>Branded content</strong>{" "}
+                                <span className="field-hint">(promotes a third party; cannot be private / Only me)</span>
+                              </span>
+                            </label>
+                          </div>
+                        )}
+                      </fieldset>
+
+                      <div className="consent-box">
+                        <label className="check-row-top">
+                          <input type="checkbox" checked={ttConsent} onChange={(e) => setTtConsent(e.target.checked)} />
+                          <span>
+                            {brandedContentActive ? (
+                              <>
+                                By posting, you agree to TikTok&apos;s{" "}
+                                <a href={BRANDED_CONTENT_URL} target="_blank" rel="noreferrer">
+                                  Branded Content Policy
+                                </a>{" "}
+                                and{" "}
+                                <a href={MUSIC_USAGE_URL} target="_blank" rel="noreferrer">
+                                  Music Usage Confirmation
+                                </a>
+                                .
+                              </>
+                            ) : (
+                              <>
+                                By posting, you agree to TikTok&apos;s{" "}
+                                <a href={MUSIC_USAGE_URL} target="_blank" rel="noreferrer">
+                                  Music Usage Confirmation
+                                </a>
+                                .
+                              </>
+                            )}
+                          </span>
+                        </label>
+                      </div>
+                    </div>
+                  )
+                )}
+              </div>
+            )}
+
+            {tab === "THREADS" && (
+              <div className="platform-panel">
+                <div className="platform-panel-head">
+                  <label className={`check-row${accounts.THREADS.length === 0 ? " check-row-disabled" : ""}`}>
+                    <input
+                      type="checkbox"
+                      checked={toThreads}
+                      disabled={accounts.THREADS.length === 0}
+                      onChange={(e) => setToThreads(e.target.checked)}
+                    />
+                    <span>Publish to Threads</span>
+                  </label>
+
+                  <label className="inline-actions">
+                    <span className="field-label">Account</span>
+                    {accounts.THREADS.length === 0 ? (
+                      <a href="/accounts">Connect a Threads account first</a>
+                    ) : (
+                      <select className="select select-inline" value={thAccountId} onChange={(e) => setThAccountId(e.target.value)}>
+                        {accounts.THREADS.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.displayName}
+                            {a.problem ? " (login needs reconnecting)" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </label>
+                </div>
+
+                {accounts.THREADS.find((a) => a.id === thAccountId)?.problem && (
+                  <p role="alert" className="alert alert-error">
+                    {accounts.THREADS.find((a) => a.id === thAccountId)?.problem} Reconnect it on the Accounts page.
+                  </p>
+                )}
+
+                <p className="field-hint">
+                  Threads video: MP4 or MOV up to 1 GB and 5 minutes. Publishing video on Threads uses <code>MEDIA_PUBLIC_URL</code> (temporary
+                  HTTPS link via <code>apps/media</code>). Hashtags go inside the text (up to 500 characters / UTF-8 bytes).
+                </p>
+
+                <label className="field">
+                  <span className="field-label">
+                    <span>Text</span>
+                    <ByteCounter value={versions.THREADS.caption} max={LIMITS.threads.caption} />
+                  </span>
+                  <textarea
+                    className="textarea"
+                    rows={5}
+                    value={versions.THREADS.caption}
+                    onChange={(e) => patch("THREADS", { caption: e.target.value })}
+                  />
+                </label>
+              </div>
+            )}
+
+            {tab === "FACEBOOK" && (
+              <div className="platform-panel">
+                <div className="platform-panel-head">
+                  <label className={`check-row${accounts.FACEBOOK.length === 0 ? " check-row-disabled" : ""}`}>
+                    <input
+                      type="checkbox"
+                      checked={toFacebook}
+                      disabled={accounts.FACEBOOK.length === 0}
+                      onChange={(e) => setToFacebook(e.target.checked)}
+                    />
+                    <span>Publish to Facebook Page</span>
+                  </label>
+
+                  <label className="inline-actions">
+                    <span className="field-label">Page</span>
+                    {accounts.FACEBOOK.length === 0 ? (
+                      <a href="/accounts">Connect a Facebook Page first</a>
+                    ) : (
+                      <select className="select select-inline" value={fbAccountId} onChange={(e) => setFbAccountId(e.target.value)}>
+                        {accounts.FACEBOOK.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.displayName}
+                            {a.problem ? " (login needs reconnecting)" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </label>
+                </div>
+
+                {accounts.FACEBOOK.find((a) => a.id === fbAccountId)?.problem && (
+                  <p role="alert" className="alert alert-error">
+                    {accounts.FACEBOOK.find((a) => a.id === fbAccountId)?.problem} Reconnect it on the Accounts page.
+                  </p>
+                )}
+
+                <div className="radio-group-col">
+                  <label className="check-row">
+                    <input type="radio" checked={fbFormat === "reel"} onChange={() => setFbFormat("reel")} />
+                    <span>Reel (up to 90s)</span>
+                  </label>
+                  <label className="check-row">
+                    <input type="radio" checked={fbFormat === "video"} onChange={() => setFbFormat("video")} />
+                    <span>
+                      Page Video (over 90s — uses <code>MEDIA_PUBLIC_URL</code>)
+                    </span>
+                  </label>
+                </div>
+
+                <p className="field-hint">
                   Reels: 3 to 90 seconds, up to 30 per 24h (hybrid upload via <code>rupload</code> or <code>MEDIA_PUBLIC_URL</code>). Page Videos
                   (&gt; 90s) require <code>MEDIA_PUBLIC_URL</code>.
-                </small>
-              </p>
-              <label style={label}>
-                Title (optional) <Counter value={fbTitle} max={255} />
-                <input style={box} value={fbTitle} onChange={(e) => setFbTitle(e.target.value)} />
-              </label>
-              <label style={label}>
-                Caption <Counter value={versions.FACEBOOK.caption} max={LIMITS.facebook.caption} />
-                <textarea style={box} rows={6} value={versions.FACEBOOK.caption} onChange={(e) => patch("FACEBOOK", { caption: e.target.value })} />
-              </label>
-            </div>
-          )}
+                </p>
 
-          <h2>4. When and cleanup</h2>
-          <label>
-            <input type="radio" checked={when === "now"} onChange={() => setWhen("now")} /> Publish now
-          </label>{" "}
-          <label>
-            <input type="radio" checked={when === "schedule"} onChange={() => setWhen("schedule")} /> Schedule{" "}
-            <input type="datetime-local" disabled={when !== "schedule"} value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} />
-          </label>
-          <label style={label}>
-            Delete the video file after publishing{" "}
-            <select value={cleanup} onChange={(e) => setCleanup(e.target.value as typeof cleanup)}>
-              <option value="NOW">right away</option>
-              <option value="AFTER_DAYS">after N days</option>
-              <option value="NEVER">never</option>
-            </select>{" "}
-            {cleanup === "AFTER_DAYS" && (
-              <input type="number" min={1} max={365} value={cleanupDays} onChange={(e) => setCleanupDays(Number(e.target.value))} style={{ width: 70 }} />
+                <label className="field">
+                  <span className="field-label">
+                    <span>Title (optional)</span>
+                    <Counter value={fbTitle} max={255} />
+                  </span>
+                  <input className="input" value={fbTitle} onChange={(e) => setFbTitle(e.target.value)} />
+                </label>
+
+                <label className="field">
+                  <span className="field-label">
+                    <span>Caption</span>
+                    <Counter value={versions.FACEBOOK.caption} max={LIMITS.facebook.caption} />
+                  </span>
+                  <textarea
+                    className="textarea"
+                    rows={6}
+                    value={versions.FACEBOOK.caption}
+                    onChange={(e) => patch("FACEBOOK", { caption: e.target.value })}
+                  />
+                </label>
+              </div>
             )}
-          </label>
+          </section>
 
-          {toTiktok && tiktokValidationError && (
-            <p style={{ color: "darkorange" }}>
-              <small>TikTok: {tiktokValidationError}</small>
-            </p>
-          )}
+          <section className="step-card">
+            <div className="step-header">
+              <span className="step-number" aria-hidden="true">4</span>
+              <h2>When and cleanup</h2>
+            </div>
 
-          <p style={{ marginTop: 20 }}>
-            <button type="button" onClick={publish} disabled={!canPublish}>
-              {when === "now" ? "Publish" : "Schedule"}
-            </button>
-          </p>
+            <div className="radio-group">
+              <label className="check-row">
+                <input type="radio" checked={when === "now"} onChange={() => setWhen("now")} />
+                <span>Publish now</span>
+              </label>
+
+              <label className="check-row">
+                <input type="radio" checked={when === "schedule"} onChange={() => setWhen("schedule")} />
+                <span>Schedule</span>
+              </label>
+
+              <input
+                type="datetime-local"
+                className="input input-datetime"
+                disabled={when !== "schedule"}
+                value={scheduledAt}
+                onChange={(e) => setScheduledAt(e.target.value)}
+              />
+            </div>
+
+            <div className="field">
+              <span className="field-label">Delete the video file after publishing</span>
+              <div className="cleanup-row">
+                <select
+                  className="select select-inline"
+                  value={cleanup}
+                  onChange={(e) => setCleanup(e.target.value as typeof cleanup)}
+                >
+                  <option value="NOW">right away</option>
+                  <option value="AFTER_DAYS">after N days</option>
+                  <option value="NEVER">never</option>
+                </select>
+                {cleanup === "AFTER_DAYS" && (
+                  <input
+                    type="number"
+                    min={1}
+                    max={365}
+                    value={cleanupDays}
+                    onChange={(e) => setCleanupDays(Number(e.target.value))}
+                    className="input input-number-sm"
+                  />
+                )}
+              </div>
+            </div>
+
+            {toTiktok && tiktokValidationError && <p className="alert alert-warning">TikTok: {tiktokValidationError}</p>}
+
+            <div className="publish-bar">
+              <button type="button" className="btn btn-primary" onClick={publish} disabled={!canPublish}>
+                {when === "now" ? "Publish" : "Schedule"}
+              </button>
+            </div>
+          </section>
         </>
       )}
 
       {error && (
-        <p role="alert" style={{ color: "crimson" }}>
+        <p role="alert" className="alert alert-error">
           {error}
         </p>
       )}

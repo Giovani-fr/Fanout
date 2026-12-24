@@ -32,24 +32,40 @@ export function UploadField({ onDone }: { onDone: (uploadId: string, fileName: s
   }
 
   return (
-    <div>
+    <div className={`upload-box${state === "done" ? " upload-box-done" : ""}`}>
       <input
         type="file"
         accept="video/*"
         disabled={state === "uploading"}
+        className="file-input"
         onChange={(e) => e.target.files?.[0] && start(e.target.files[0])}
       />
+
+      {state === "idle" && <p className="field-hint">Select a video file (MP4 or MOV) to upload in chunks to the server.</p>}
+
       {state === "uploading" && (
-        <div style={{ marginTop: 8 }}>
-          <progress value={percent} max={100} style={{ width: 280 }} /> {percent}%{" "}
-          <button type="button" onClick={() => handle.current?.cancel()}>
-            Cancel
-          </button>
+        <div className="stack-sm">
+          <div className="upload-progress-row">
+            <progress value={percent} max={100} />
+            <span className="upload-percent">{percent}%</span>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => handle.current?.cancel()}>
+              Cancel
+            </button>
+          </div>
+          <p className="field-hint">Uploading {fileName}...</p>
         </div>
       )}
-      {state === "done" && <p style={{ color: "green" }}>✔ {fileName} uploaded</p>}
+
+      {state === "done" && (
+        <p className="alert alert-success">
+          <span>
+            ✔ <strong>{fileName}</strong> uploaded
+          </span>
+        </p>
+      )}
+
       {state === "error" && (
-        <p role="alert" style={{ color: "crimson" }}>
+        <p role="alert" className="alert alert-error">
           {error}
         </p>
       )}

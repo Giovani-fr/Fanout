@@ -65,67 +65,87 @@ export function PostStatus({ initial }: { initial: PostView }) {
   const isUploading = uploading(post);
 
   return (
-    <div>
-      {post.videoDeleted && <p><small>The video file was deleted from the server after publishing.</small></p>}
-      <table cellPadding={8} style={{ borderCollapse: "collapse", width: "100%" }}>
-        <thead>
-          <tr style={{ textAlign: "left" }}>
-            <th>Platform</th>
-            <th>Status</th>
-            <th>Details</th>
-          </tr>
-        </thead>
-        <tbody>
-          {post.targets.map((t) => (
-            <tr key={t.id} style={{ borderTop: "1px solid #ddd", verticalAlign: "top" }}>
-              <td>{PLATFORM_LABEL[t.platform]}</td>
-              <td>
-                <StatusBadge target={t} scheduledAt={post.scheduledAt} />
-                {t.status === "UPLOADING" && (
-                  <div>
-                    <progress value={t.progress} max={100} />
-                  </div>
-                )}
-              </td>
-              <td>
-                {t.url && !(t.platform === "TIKTOK" && t.mode === "inbox") && (
-                  <a href={t.url} target="_blank" rel="noreferrer">
-                    Open video
-                  </a>
-                )}
-                {t.platform === "TIKTOK" && t.mode === "inbox" && t.status === "PUBLISHED" && (
-                  <div>
-                    <div>
-                      <small>Sent to TikTok inbox (draft). Open the TikTok app to finish publishing.</small>
-                    </div>
-                    <button type="button" onClick={() => copyCaption(t)} style={{ marginTop: 6 }}>
-                      {copiedId === t.id ? "Copied!" : "Copy TikTok caption"}
-                    </button>
-                  </div>
-                )}
-                {t.errorMessage && <div style={{ color: "#b3261e" }}>{t.errorMessage}</div>}
-                {t.status === "ERROR" && !post.videoDeleted && (
-                  <button type="button" onClick={() => retry(t)}>
-                    Retry
-                  </button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {msg && <p role="alert" style={{ color: "crimson" }}>{msg}</p>}
-      <div style={{ marginTop: 24 }}>
+    <div className="stack-lg">
+      <div className="post-detail-head">
+        <div>
+          <h1>{post.title}</h1>
+          <div className="post-detail-meta">
+            <span>Created {new Date(post.createdAt).toLocaleString()}</span>
+            {post.videoDeleted && (
+              <span className="badge badge-neutral">Video file cleaned up from server</span>
+            )}
+          </div>
+        </div>
+
         <button
           type="button"
           onClick={removePost}
           disabled={deleting || isUploading}
           title={isUploading ? "Wait until the active upload finishes before deleting." : undefined}
-          style={{ color: "#b3261e", border: "1px solid #b3261e", background: "transparent", padding: "6px 12px", cursor: deleting || isUploading ? "not-allowed" : "pointer" }}
+          className="btn btn-danger-outline btn-sm"
         >
           {deleting ? "Deleting..." : "Delete post"}
         </button>
       </div>
+
+      <section className="card stack-md">
+        <h2>Delivery status</h2>
+        <div className="table-wrap">
+          <table className="status-table">
+            <thead>
+              <tr>
+                <th>Platform</th>
+                <th>Status</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody>
+              {post.targets.map((t) => (
+                <tr key={t.id}>
+                  <td className="platform-cell">{PLATFORM_LABEL[t.platform]}</td>
+                  <td>
+                    <StatusBadge target={t} scheduledAt={post.scheduledAt} showPlatform={false} />
+                    {t.status === "UPLOADING" && (
+                      <div className="status-progress">
+                        <progress value={t.progress} max={100} />
+                      </div>
+                    )}
+                  </td>
+                  <td>
+                    <div className="details-cell">
+                      {t.url && !(t.platform === "TIKTOK" && t.mode === "inbox") && (
+                        <a href={t.url} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm">
+                          Open video
+                        </a>
+                      )}
+                      {t.platform === "TIKTOK" && t.mode === "inbox" && t.status === "PUBLISHED" && (
+                        <div className="inbox-notice">
+                          <span>Sent to TikTok inbox (draft). Open the TikTok app to finish publishing.</span>
+                          <button type="button" onClick={() => copyCaption(t)} className="btn btn-secondary btn-sm">
+                            {copiedId === t.id ? "Copied!" : "Copy TikTok caption"}
+                          </button>
+                        </div>
+                      )}
+                      {t.errorMessage && <div className="error-text">{t.errorMessage}</div>}
+                      {t.status === "ERROR" && !post.videoDeleted && (
+                        <button type="button" onClick={() => retry(t)} className="btn btn-secondary btn-sm">
+                          Retry
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {msg && (
+          <p role="alert" className="alert alert-error">
+            {msg}
+          </p>
+        )}
+      </section>
     </div>
   );
 }

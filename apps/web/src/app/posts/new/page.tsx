@@ -1,5 +1,6 @@
 import { isAiEnabled, prisma, tiktokPublishMode } from "@fanout/core";
 import { defaultCleanup, defaultPrivacy } from "@/lib/config";
+import { AppHeader } from "../../app-header";
 import { NewPostForm } from "./new-post-form";
 
 export const dynamic = "force-dynamic";
@@ -27,18 +28,23 @@ export default async function NewPostPage() {
       .map((a) => ({ id: a.id, displayName: a.displayName, problem: a.authError ?? undefined })),
   };
   return (
-    <main style={{ padding: 32, maxWidth: 760 }}>
-      <p>
-        <a href="/">← Home</a>
-      </p>
-      <h1>New post</h1>
-      <NewPostForm
-        aiAvailable={isAiEnabled()}
-        accounts={accounts}
-        defaultPrivacy={defaultPrivacy()}
-        defaultCleanup={defaultCleanup()}
-        defaultTikTokMode={tiktokPublishMode()}
-      />
-    </main>
+    <>
+      <AppHeader />
+      <main className="page-container page-container-narrow stack-lg">
+        <div className="page-head">
+          <div>
+            <h1>New post</h1>
+            <p className="page-subtitle">Upload a video, generate tailored copy, and choose where and when to publish.</p>
+          </div>
+        </div>
+        <NewPostForm
+          aiAvailable={isAiEnabled()}
+          accounts={accounts}
+          defaultPrivacy={defaultPrivacy()}
+          defaultCleanup={defaultCleanup()}
+          defaultTikTokMode={tiktokPublishMode()}
+        />
+      </main>
+    </>
   );
 }

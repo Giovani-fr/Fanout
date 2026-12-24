@@ -6,6 +6,8 @@ export function DisconnectButton({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   return (
     <button
+      type="button"
+      className="btn btn-danger-outline btn-sm"
       disabled={busy}
       onClick={async () => {
         if (!window.confirm("Disconnect this account?")) return;
@@ -14,7 +16,7 @@ export function DisconnectButton({ id }: { id: string }) {
         window.location.reload();
       }}
     >
-      Disconnect
+      {busy ? "Disconnecting..." : "Disconnect"}
     </button>
   );
 }

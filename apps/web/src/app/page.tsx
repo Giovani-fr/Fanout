@@ -1,53 +1,98 @@
 import { loadRecentPosts } from "@/lib/post-view";
 import { youtubeQuotaStatus } from "@/lib/quota-status";
 import { tokenWarnings } from "@/lib/token-warnings";
-import { LogoutButton } from "./logout-button";
+import { AppHeader } from "./app-header";
 import { PLATFORM_LABEL, StatusBadge } from "./status-badge";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
   const [posts, quota, warnings] = await Promise.all([loadRecentPosts(), youtubeQuotaStatus(), tokenWarnings()]);
+  const quotaPct = quota.limit > 0 ? Math.min(100, Math.round((quota.used / quota.limit) * 100)) : 0;
+
   return (
-    <main style={{ padding: 32, maxWidth: 860 }}>
-      <h1>Fanout</h1>
-      <p>
-        <a href="/posts/new">+ New post</a> · <a href="/accounts">Connected accounts</a> · <LogoutButton />
-      </p>
+    <>
+      <AppHeader />
+      <main className="page-container stack-lg">
+        <div className="page-head">
+          <div>
+            <h1>Dashboard</h1>
+            <p className="page-subtitle">Publish once and track delivery across all connected platforms.</p>
+          </div>
+          <a href="/posts/new" className="btn btn-primary">
+            + New post
+          </a>
+        </div>
 
-      {warnings.map((w) => {
-        const label = PLATFORM_LABEL[w.platform as keyof typeof PLATFORM_LABEL] ?? w.platform;
-        const name = w.platform === "INSTAGRAM" || w.platform === "THREADS" ? `@${w.name}` : w.name;
-        return (
-          <p key={w.accountId} role="alert" style={{ color: "crimson" }}>
-            {label} {name}: {w.message} <a href="/accounts">Open accounts</a>
-          </p>
-        );
-      })}
+        {warnings.length > 0 && (
+          <div className="stack-sm">
+            {warnings.map((w) => {
+              const label = PLATFORM_LABEL[w.platform as keyof typeof PLATFORM_LABEL] ?? w.platform;
+              const name = w.platform === "INSTAGRAM" || w.platform === "THREADS" ? `@${w.name}` : w.name;
+              return (
+                <div key={w.accountId} role="alert" className="alert alert-error">
+                  <span>
+                    <strong>
+                      {label} {name}:
+                    </strong>{" "}
+                    {w.message}
+                  </span>
+                  <a href="/accounts" className="btn btn-secondary btn-sm">
+                    Open accounts
+                  </a>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
-      <p>
-        <small>
-          YouTube uploads today (estimate): {quota.used} of {quota.limit}. Resets {new Date(quota.resetsAt).toLocaleString()}.
-        </small>
-      </p>
+        <section className="quota-card" aria-label="YouTube daily quota">
+          <div className="quota-header">
+            <span className="quota-title">YouTube uploads today (estimate)</span>
+            <span className="quota-metric">
+              {quota.used} of {quota.limit}
+            </span>
+          </div>
+          <div className="quota-track" role="progressbar" aria-valuenow={quota.used} aria-valuemin={0} aria-valuemax={quota.limit}>
+            <div className={`quota-fill${quotaPct >= 80 ? " quota-fill-high" : ""}`} style={{ width: `${quotaPct}%` }} />
+          </div>
+          <span className="quota-reset">Resets {new Date(quota.resetsAt).toLocaleString()}.</span>
+        </section>
 
-      <h2>Recent posts</h2>
-      {posts.length === 0 && <p>No posts yet.</p>}
-      <ul style={{ listStyle: "none", padding: 0 }}>
-        {posts.map((p) => (
-          <li key={p.id} style={{ padding: "10px 0", borderTop: "1px solid #ddd" }}>
-            <a href={`/posts/${p.id}`}>
-              <strong>{p.title}</strong>
-            </a>{" "}
-            <small>{new Date(p.createdAt).toLocaleString()}</small>
-            <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-              {p.targets.map((t) => (
-                <StatusBadge key={t.id} target={t} scheduledAt={p.scheduledAt} />
-              ))}
+        <section className="stack-md">
+          <div className="section-heading">
+            <h2>Recent posts</h2>
+          </div>
+
+          {posts.length === 0 ? (
+            <div className="empty-state">
+              <h2>No posts yet</h2>
+              <p>Upload a video, tailor captions per platform, and publish or schedule from one place.</p>
+              <a href="/posts/new" className="btn btn-primary">
+                + New post
+              </a>
             </div>
-          </li>
-        ))}
-      </ul>
-    </main>
+          ) : (
+            <ul className="post-list">
+              {posts.map((p) => (
+                <li key={p.id}>
+                  <a href={`/posts/${p.id}`} className="post-card">
+                    <div className="post-card-top">
+                      <span className="post-card-title">{p.title}</span>
+                      <span className="post-card-date">{new Date(p.createdAt).toLocaleString()}</span>
+                    </div>
+                    <div className="badge-row">
+                      {p.targets.map((t) => (
+                        <StatusBadge key={t.id} target={t} scheduledAt={p.scheduledAt} />
+                      ))}
+                    </div>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </main>
+    </>
   );
 }
