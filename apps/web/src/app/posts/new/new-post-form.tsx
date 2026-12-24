@@ -139,6 +139,10 @@ export function NewPostForm({
     setTtAllowComment(false);
     setTtAllowDuet(false);
     setTtAllowStitch(false);
+    setTtCommercial(false);
+    setTtBrandOrganic(false);
+    setTtBrandContent(false);
+    setTtConsent(false);
 
     fetch(`/api/tiktok/creator-info?accountId=${encodeURIComponent(ttAccountId)}`)
       .then(async (res) => {
@@ -591,8 +595,10 @@ export function NewPostForm({
                     )}
                     <div>
                       <div className="tiktok-creator-name">
-                        {ttInfo.creatorNickname || ttInfo.creatorUsername || selectedTikTokAccount?.displayName}
-                        {ttInfo.creatorUsername && <span className="tiktok-creator-handle"> (@{ttInfo.creatorUsername})</span>}
+                        {ttInfo.creatorNickname || (ttInfo.creatorUsername ? `@${ttInfo.creatorUsername}` : selectedTikTokAccount?.displayName)}
+                        {ttInfo.creatorNickname && ttInfo.creatorUsername && (
+                          <span className="tiktok-creator-handle"> (@{ttInfo.creatorUsername})</span>
+                        )}
                       </div>
                       {ttInfo.maxVideoPostDurationSec !== null && (
                         <div className="tiktok-creator-meta">
@@ -644,11 +650,15 @@ export function NewPostForm({
                           disabled={!ttInfo}
                         >
                           <option value="">-- Select privacy --</option>
-                          {(ttInfo?.privacyLevelOptions ?? []).map((opt) => (
-                            <option key={opt} value={opt} disabled={brandedContentActive && opt === "SELF_ONLY"}>
-                              {PRIVACY_LABELS[opt] ?? opt}
-                            </option>
-                          ))}
+                          {(ttInfo?.privacyLevelOptions ?? []).map((opt) => {
+                            const blocked = brandedContentActive && opt === "SELF_ONLY";
+                            return (
+                              <option key={opt} value={opt} disabled={blocked}>
+                                {PRIVACY_LABELS[opt] ?? opt}
+                                {blocked ? " — unavailable for Branded content" : ""}
+                              </option>
+                            );
+                          })}
                         </select>
                       </label>
 
@@ -737,6 +747,16 @@ export function NewPostForm({
                                 <span className="field-hint">(promotes a third party; cannot be private / Only me)</span>
                               </span>
                             </label>
+                            {!ttBrandOrganic && !ttBrandContent && (
+                              <p className="field-hint">Select at least one commercial disclosure option to continue.</p>
+                            )}
+                            {(ttBrandOrganic || ttBrandContent) && (
+                              <p className="field-hint">
+                                {ttBrandContent
+                                  ? "Your video will be labeled as Paid partnership."
+                                  : "Your video will be labeled as Promotional content."}
+                              </p>
+                            )}
                           </div>
                         )}
                       </fieldset>

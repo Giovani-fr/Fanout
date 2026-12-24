@@ -7,11 +7,17 @@ test("direct mode requires valid privacyLevel and explicit consent, and defaults
   const missingPrivacy = validateTikTokFields({ mode: "direct", caption: "hi", consentAccepted: true });
   assert.equal(missingPrivacy.ok, false);
 
+  const emptyPrivacy = validateTikTokFields({ mode: "direct", privacyLevel: "", consentAccepted: true });
+  assert.equal(emptyPrivacy.ok, false);
+
   const badPrivacy = validateTikTokFields({ mode: "direct", privacyLevel: "EVERYONE", consentAccepted: true });
   assert.equal(badPrivacy.ok, false);
 
   const missingConsent = validateTikTokFields({ mode: "direct", privacyLevel: "SELF_ONLY", consentAccepted: false });
   assert.equal(missingConsent.ok, false);
+
+  const omittedConsent = validateTikTokFields({ mode: "direct", privacyLevel: "SELF_ONLY" });
+  assert.equal(omittedConsent.ok, false);
 
   const ok = validateTikTokFields({
     mode: "direct",

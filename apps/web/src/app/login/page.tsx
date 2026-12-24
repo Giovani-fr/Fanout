@@ -86,6 +86,12 @@ export default function LoginPage() {
             </p>
           )}
         </form>
+
+        <footer className="login-footer">
+          <a href="/terms">Terms of Service</a>
+          <span aria-hidden="true">·</span>
+          <a href="/privacy">Privacy Policy</a>
+        </footer>
       </section>
     </main>
   );
