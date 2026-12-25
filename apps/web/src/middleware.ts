@@ -3,6 +3,10 @@ import { createSessionToken, inspectSessionToken, SESSION_COOKIE, sessionCookieO
 
 const PUBLIC_PATHS = ["/login", "/terms", "/privacy", "/api/health", "/api/auth/login"];
 
+export function isPublicPath(pathname: string): boolean {
+  return pathname === "/" || PUBLIC_PATHS.includes(pathname);
+}
+
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   if (PUBLIC_PATHS.includes(pathname)) return NextResponse.next();
@@ -15,6 +19,8 @@ export async function middleware(req: NextRequest) {
     }
     return res;
   }
+
+  if (pathname === "/") return NextResponse.next();
 
   if (pathname.startsWith("/api/")) {
     return Response.json({ error: "unauthorized" }, { status: 401 });

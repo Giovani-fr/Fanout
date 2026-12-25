@@ -1,12 +1,18 @@
+import { isAuthenticated } from "@/lib/auth";
 import { loadRecentPosts } from "@/lib/post-view";
 import { youtubeQuotaStatus } from "@/lib/quota-status";
 import { tokenWarnings } from "@/lib/token-warnings";
 import { AppHeader } from "./app-header";
+import { LandingPage } from "./landing-page";
 import { PLATFORM_LABEL, StatusBadge } from "./status-badge";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
+  if (!(await isAuthenticated())) {
+    return <LandingPage />;
+  }
+
   const [posts, quota, warnings] = await Promise.all([loadRecentPosts(), youtubeQuotaStatus(), tokenWarnings()]);
   const quotaPct = quota.limit > 0 ? Math.min(100, Math.round((quota.used / quota.limit) * 100)) : 0;
 
