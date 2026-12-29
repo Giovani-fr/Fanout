@@ -1,102 +1,129 @@
 # Fanout
 
-Self-hosted app that publishes one video to **YouTube**, **Instagram Reels**, **TikTok**, **Threads** and **Facebook Page** from a single screen.
+![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)
+![Next.js 15](https://img.shields.io/badge/Next.js-15-000000?logo=nextdotjs&logoColor=white)
+![PostgreSQL & Prisma](https://img.shields.io/badge/PostgreSQL-Prisma-2D3748?logo=postgresql&logoColor=white)
+![Redis & BullMQ](https://img.shields.io/badge/Redis-BullMQ-DC382D?logo=redis&logoColor=white)
+![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+![License: MIT](https://img.shields.io/badge/License-MIT-10B981)
 
-You upload the video once and write the title and description once. Fanout builds a version for each platform
-(rule-based templates, or the Claude API if you opt in), you review them, and you publish now or schedule it.
-Everything runs on your own machine or VPS and costs nothing by default.
+Self-hosted video publishing hub that lets a creator upload a video once, generate tailored copy per network, and publish or schedule to **YouTube**, **Instagram Reels**, **TikTok**, **Threads**, and **Facebook Page** from a single screen.
 
-> **Status: All 5 platforms (YouTube, Instagram Reels, TikTok Inbox/Sandbox, Threads and Facebook Page) implemented and
-> validated end-to-end (public TikTok Direct Post awaits the optional TikTok Production audit).** Login, YouTube
-> publishing, Instagram Reels publishing (Unified Login, hybrid `rupload` + `apps/media` `video_url`, `remoteRef`
-> resume), TikTok publishing (Login Kit v2 Web, live `creator_info`, direct chunked `FILE_UPLOAD`, audit-ready Direct
-> Post UX guidelines + validated `Inbox/Draft` mode), Threads publishing (`graph.threads.net`, 60-day auto-refreshing
-> tokens, `video_url` via `apps/media`), Facebook Page publishing (Reels 3s–90s via binary `rupload` by default, with
-> optional `file_url` for custom VPS domains, plus Page Videos > 90s via `graph-video`), text adaptation, copyable post
-> texts, a publish queue with retries, scheduling, post deletion, a status panel and video cleanup work. See the
-> acceptance logs in [docs/phase1-run-log.md](docs/phase1-run-log.md), [docs/phase2-run-log.md](docs/phase2-run-log.md),
-> [docs/phase3-run-log.md](docs/phase3-run-log.md) and [docs/phase4-run-log.md](docs/phase4-run-log.md).
+Everything runs on your own machine or VPS via Docker Compose, with encrypted OAuth credentials, background queues, resumable uploads, and zero required SaaS fees.
 
-## How it works
+## Key Capabilities
 
+- **Single upload, 5 platforms:** chunked, resumable browser upload (5 MB chunks) stored once on a shared volume and dispatched in parallel to selected networks.
+- **Per-platform text adaptation:** free deterministic templates by default (or optional Claude API rewriting via `ANTHROPIC_API_KEY` with automatic template fallback), strictly enforcing every platform's character, UTF-8 byte, and hashtag limits — including word- and grapheme-safe 500-byte truncation for Threads.
+- **Integrated publishing UX:** quick platform toggle chips with per-platform warning indicators, unified YouTube visibility selector (`Public` / `Unlisted` / `Private`, persisted in `localStorage`), copyable platform texts, and full compliance with TikTok's six mandatory Direct Post UX guidelines.
+- **Reliable background execution:** BullMQ delayed scheduling, exponential backoff retries, YouTube daily quota deferral (auto-resumes after midnight Pacific Time), resumable remote containers (`remoteRef`), post deletion, and configurable post-publish video cleanup (`now` / `after N days` / `never`).
+- **Public-ready compliance routes:** public landing page on `/` plus `/terms` and `/privacy` routes required by OAuth / platform App Reviews without exposing any authenticated data.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Client["Browser / Creator"] --> Proxy["Reverse Proxy / HTTPS<br/>(Caddy or existing proxy)"]
+    Proxy --> Web["web<br/>(Next.js 15 UI & API)"]
+    Proxy --> Media["media<br/>(read-only signed temp server<br/>/media/&lt;token&gt; + /robots.txt)"]
+
+    Web --> PG[("PostgreSQL 16<br/>Prisma ORM<br/>AES-256-GCM tokens")]
+    Web --> Redis[("Redis 7<br/>BullMQ queue &<br/>temp media grants")]
+    Web --> Vol[("uploads volume")]
+
+    Media -. read-only .-> Vol
+    Media --> Redis
+
+    Redis --> Worker["worker<br/>(Node.js / BullMQ)"]
+    Worker --> PG
+    Worker --> Vol
+
+    Worker --> YT["YouTube Data API v3"]
+    Worker --> IG["Instagram Graph API"]
+    Worker --> TT["TikTok Content Posting API v2"]
+    Worker --> TH["Meta Threads API"]
+    Worker --> FB["Facebook Graph / Reels API"]
 ```
-Browser ──> web (Next.js) ──> PostgreSQL        posts, targets, encrypted OAuth tokens
-                 │
-                 └──> Redis (BullMQ queue) ──> worker (Node) ──> platform adapters ──> YouTube API, Instagram API
-                                                   │
-                                          shared volume with the uploaded videos
-```
 
-- **web**: UI and API. Chunked, resumable upload from the browser (5 MB chunks).
-- **worker**: takes jobs from the queue, uploads to the platform (resumable protocol, or temporary `video_url` for large
-  Instagram Reels), retries with backoff, waits for the quota reset when the daily limit is hit, and cleans up video files.
-- **media**: isolated, read-only service that serves temporary unguessable `/media/<token>` video links backed by Redis
-  (no database access, no secrets from `.env`).
-- **adapters** (`packages/core`): one per platform with `connect`, `publish` and `status`.
-- OAuth tokens are stored encrypted (AES-256-GCM). Secrets live only in `.env`.
+Repository layout (npm workspaces):
 
-Repository layout: `apps/web`, `apps/worker`, `apps/media`, `packages/core` (npm workspaces).
+- `apps/web` — Next.js 15 App Router UI, session auth, OAuth callbacks, chunked upload endpoint, and post management API.
+- `apps/worker` — BullMQ job processor, platform publishing orchestration, token refresh/health sweeps, and safe file cleanup.
+- `apps/media` — Isolated read-only HTTP server exposing temporary unguessable `/media/<token>` links and `/robots.txt` for Meta pull-based video ingestion.
+- `packages/core` — Shared Prisma schema/client, AES-256-GCM crypto, platform adapters, text adaptation, Reels pre-validation (`moov` faststart + optional `ffprobe`), and quota math.
 
-## Run locally
+## Platform Comparison
 
-Requirements: Docker with Compose, and Node.js 20+ (only to generate the password hash).
+| Platform | OAuth Flow & Tokens | Upload Method | Limits & Platform Quirks | Validation Status |
+|---|---|---|---|---|
+| **YouTube** | Google OAuth 2.0 (`youtube.upload`, `youtube.readonly`); refresh token (publish consent screen to avoid 7-day Testing expiry) | Direct resumable chunked upload (8 MB chunks via YouTube Data API v3) | Title ≤ 100 chars, description ≤ 5,000 bytes, 100 uploads/day default bucket (resets midnight PT), explicit visibility (`Public` default in UI) | Validated end-to-end |
+| **Instagram Reels** | Meta Unified Login (`config_id` → non-expiring System-User Access Token; health-checked 2×/day) | `video_url` via `apps/media` by default when `MEDIA_PUBLIC_URL` is set (`auto` / `rupload` opt-in; fallback to `rupload` without `MEDIA_PUBLIC_URL`), with `remoteRef` resume | MP4/MOV ≤ 300 MB, 3s–15 min, `moov` faststart pre-check (+ optional `ffprobe`), caption ≤ 2,200 chars, publishes publicly via API | Validated end-to-end |
+| **TikTok** | Login Kit v2 Web (`user.info.basic`, `video.publish`, `video.upload`); 24h access token + **atomic** `refresh_token` rotation | Direct chunked `FILE_UPLOAD` (`PUT` with `Content-Range`, 5–64 MB chunks; no tunnel/public URL needed); Direct Post + Inbox/Draft modes | Caption ≤ 2,200 UTF-16 chars, live `creator_info` pre-check, 6 mandatory Direct Post UX guidelines; Production requires **2 separate approvals** (App Review + Direct Post Audit) | Sandbox OAuth, `creator_info`, 6 UX Guidelines & Inbox/Draft validated; Production Direct Post Audit under review |
+| **Threads** | Meta Threads OAuth (`threads.net` / `graph.threads.net`, separate `THREADS_APP_ID`/`SECRET`); 60-day token auto-refreshed ≤ 7 days before expiry | Public HTTPS `video_url` via `apps/media` + container polling + `threads_publish` | MP4/MOV ≤ 1 GB, ≤ 5 min, ≤ 500 chars **and** ≤ 500 UTF-8 bytes (word/grapheme-safe truncation), 250 posts/24h | Validated end-to-end |
+| **Facebook Page** | Meta Graph API (`META_APP_ID`/`SECRET`, optional `FACEBOOK_CONFIG_ID`); non-expiring Page Access Token, health-checked 2×/day | Reels (3s–90s): binary `rupload` by default (`FACEBOOK_UPLOAD_MODE=rupload`; `auto`/`url` opt-in); Page Videos (> 90s): `graph-video` `file_url` via `apps/media` | Reels 3s–90s (30/24h), Page Videos > 90s, caption ≤ 2,200 chars, optional title ≤ 255 chars | Validated end-to-end |
 
-1. Copy the config file: `cp .env.example .env`
-2. Generate your login hash interactively (no shell quoting issues) and save it into `.env`:
-   `npm install && npm run hash-password`
-3. Fill the two random secrets in `.env`:
-   `openssl rand -base64 48` for `SESSION_SECRET` and `openssl rand -base64 32` for `TOKEN_ENCRYPTION_KEY`.
-   Also change `POSTGRES_PASSWORD` (and the same password inside `DATABASE_URL`).
-4. Add your Google credentials (see [Create Google credentials](#create-google-credentials-youtube)).
-5. Start everything: `docker compose up --build`
-6. Open <http://localhost:3000>, log in, go to **Accounts**, connect YouTube, then **New post**.
+## Engineering & Security Design
+
+- **Encrypted OAuth tokens at rest:** every access and refresh token is encrypted with **AES-256-GCM** (`v1:<iv>:<tag>:<ciphertext>`) using `TOKEN_ENCRYPTION_KEY`. Losing the key renders stored tokens unreadable rather than exposing plaintext credentials.
+- **Hardened single-user authentication:** password stored as a base64-encoded bcrypt hash generated interactively via `npm run hash-password` (avoiding shell/dotenv `$` escaping bugs). Sessions use **HMAC-SHA256** signed `httpOnly` cookies with sliding renewal past half their TTL (`SESSION_TTL_DAYS`, default 90 days) and in-memory brute-force throttling (5 failed attempts per 15 minutes).
+- **OAuth integrity & lifecycle:** single-use signed `state` cookies verify every OAuth callback; TikTok refresh tokens rotate **atomically** in PostgreSQL so concurrent requests never reuse an invalidated token; Threads long-lived tokens refresh proactively 7 days before expiry; Instagram and Facebook tokens are health-checked twice daily without silently breaking jobs.
+- **Two-hop resumable uploads:** browser uploads stream in 5 MB `Content-Range` chunks (staying below Next.js middleware body buffers); worker uploads stream directly from disk (8 MB YouTube resumable chunks, 5–64 MB TikTok `FILE_UPLOAD` chunks) without loading full video files into memory.
+- **Isolated temporary media server (`apps/media`):** mounts `/data/uploads` **read-only**, receives no database URL and no `.env` secrets, and serves videos only via 32-byte URL-safe random Redis tokens with TTL, request caps, and immediate revocation upon container completion or terminal failure. Also serves `/robots.txt` (`Allow: /media/`, `Disallow: /`) for Meta fetchers.
+- **Network & filesystem boundaries:** PostgreSQL, Redis, and `worker` stay strictly on the internal Docker network with no host ports published. File cleanup validates canonical paths inside `UPLOAD_DIR` (refusing path traversal) and deletes media only after **every** selected target finishes publishing.
+
+## Quick Start (Local Development)
+
+Requirements: **Docker with Compose** and **Node.js 20+** (for password hashing and running tests).
+
+1. Copy the environment template:
+   ```bash
+   cp .env.example .env
+   ```
+2. Install dependencies and generate your hashed admin password interactively (writes `ADMIN_PASSWORD_HASH` into `.env`):
+   ```bash
+   npm install
+   npm run hash-password
+   ```
+3. Generate the two required random secrets and set `POSTGRES_PASSWORD` (keep the password inside `DATABASE_URL` in sync):
+   ```bash
+   openssl rand -base64 48   # -> SESSION_SECRET
+   openssl rand -base64 32   # -> TOKEN_ENCRYPTION_KEY
+   ```
+4. Add credentials for at least one platform in `.env` (see [docs/manual-steps.md](docs/manual-steps.md)).
+5. Start the stack:
+   ```bash
+   docker compose up --build
+   ```
+6. Open `http://localhost:3000`, sign in, connect accounts under **Accounts**, and create your first post under **New post**.
 
 Notes:
+- Locally, only `web` (`WEB_PORT`, default `3000`) and loopback-only `media` (`127.0.0.1:3100`) bind to the host.
+- Prisma migrations run automatically when `web` boots.
+- Back up `TOKEN_ENCRYPTION_KEY` safely; without it, stored tokens cannot be decrypted.
 
-- Only `web` (`WEB_PORT`, default 3000) and loopback-only `media` (`127.0.0.1:3100`) are published on the host.
-  PostgreSQL and Redis are reachable only from the other containers, so they never clash with databases you already run.
-- The database migration runs automatically when the web container starts.
-- Back up the `TOKEN_ENCRYPTION_KEY`: without it the stored tokens are unreadable and you must reconnect accounts.
+## Production Deployment (HTTPS)
 
-### Tests
+### Option A: Standalone VPS with Caddy (`docker-compose.prod.yml`)
 
-```
-npm install
-npm run typecheck
-npm test -w @fanout/core && npm test -w @fanout/web && npm test -w @fanout/worker
-```
+1. Point your DNS record (e.g., `fanout.example.com`) to the VPS and open ports `80` and `443`.
+2. In `.env`, set `APP_DOMAIN=fanout.example.com`, `APP_URL=https://fanout.example.com`, `MEDIA_PUBLIC_URL=https://fanout.example.com`, and update the platform `*_REDIRECT_URI` values to match.
+3. Launch with the production override (adds Caddy automatic HTTPS, sets `SESSION_COOKIE_SECURE=true`, and removes host port mappings from `web` and `media`):
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+   ```
 
-The automated tests never call the real YouTube. The publish logic is tested with a simulated adapter, and the
-upload protocol against a local fake HTTP server.
+### Option B: Behind an Existing Reverse Proxy (`docker-compose.proxy.yml`)
 
-## Run on a VPS (HTTPS)
-
-1. Point a DNS record (for example `fanout.example.com`) to the VPS and open ports 80 and 443.
-2. In `.env` set `APP_DOMAIN`, `APP_URL=https://fanout.example.com` and
-   `GOOGLE_REDIRECT_URI=https://fanout.example.com/api/oauth/youtube/callback`.
-3. Start with the production override, which adds Caddy (automatic HTTPS) and stops publishing the web port:
-   `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`
-4. Add the same redirect URI to your Google OAuth client.
-
-Only Caddy is exposed to the internet. The session cookie is marked `Secure` in this mode. Keep the VPS firewall
-closed for everything except 22, 80 and 443.
-
-### Behind an existing reverse proxy (Docker)
-
-If your VPS already runs a reverse proxy container (such as Caddy) on a shared Docker network, use `docker-compose.proxy.yml`
-instead of `docker-compose.prod.yml`. Set `PROXY_NETWORK` in `.env` (defaults to `proxy`), keep `APP_URL` and
-`MEDIA_PUBLIC_URL` pointing to `https://fanout.example.com`, and start with:
+If your VPS already runs Caddy, Traefik, or Nginx on a shared Docker network, set `PROXY_NETWORK` in `.env` (default `proxy`) and run:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.proxy.yml up -d --build
 ```
 
-Only `web` (network alias `fanout-web`) and `media` (network alias `fanout-media`) join the external proxy network, with
-no host ports published; `postgres`, `redis` and `worker` stay on the internal network. Example Caddyfile block:
+Only `web` (alias `fanout-web`) and `media` (alias `fanout-media`) join the external proxy network; `postgres`, `redis`, and `worker` stay strictly on the internal network. Example Caddyfile block:
 
 ```caddyfile
 fanout.example.com {
-	# Large video uploads: no body limit here (the app enforces MAX_UPLOAD_MB).
 	request_body {
 		max_size 0
 	}
@@ -111,128 +138,38 @@ fanout.example.com {
 }
 ```
 
-## Create Google credentials (YouTube)
+## Optional: AI Text Adaptation
 
-You need a Google Cloud project of your own. It is free.
+Leave `ANTHROPIC_API_KEY` empty to use free, deterministic templates. Setting `ANTHROPIC_API_KEY` enables optional per-platform rewriting via the Claude API (defaults to `claude-sonnet-5-5`, overridable via `ANTHROPIC_MODEL`). Any AI error automatically falls back to templates, and strict platform length/byte limits are always re-enforced.
 
-1. Open the [Google Cloud Console](https://console.cloud.google.com/) and create a project (any name).
-2. **APIs & Services > Library**: search for **YouTube Data API v3** and click **Enable**.
-3. **Google Auth Platform** (OAuth consent screen): choose **External**, fill the app name and your e-mail.
-4. **Data access**: add the scopes `.../auth/youtube.upload` and `.../auth/youtube.readonly`.
-5. **Audience**: while the app is in **Testing**, add your own Google account under **Test users**.
-6. **Clients > Create client**: type **Web application**. Under **Authorized redirect URIs** add exactly:
-   - local: `http://localhost:3000/api/oauth/youtube/callback`
-   - VPS: `https://your-domain/api/oauth/youtube/callback`
-7. Copy the **Client ID** and **Client secret** into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`,
-   then run `docker compose up -d` so the containers read them.
+## Testing & Validation
 
-### Refresh tokens expire after 7 days in Testing mode
+Automated tests never call real external APIs — OAuth flows, upload protocols, token rotation, quota math, and media serving are exercised against local fake HTTP servers and in-memory stores.
 
-While the consent screen is in **Testing**, Google expires refresh tokens after **7 days**, so you would have to
-reconnect YouTube every week. To fix it, go to **Google Auth Platform > Audience > Publish app** (status
-**In production**). For a personal, single-user instance you do not need Google's verification: you accept the
-"unverified app" warning once on the consent screen. Check the current wording of this rule in the Google
-Identity documentation.
-
-## Connect Instagram (Reels)
-
-Needs an Instagram **professional** account and a Meta developer app owned by a **business portfolio**. The exact
-clicks (portfolio, use case, configuration and `config_id`, redirect URL, Instagram Tester) are steps 18 to 26 in
-[docs/manual-steps.md](docs/manual-steps.md). Then fill in `.env`:
-
-```
-META_APP_ID=            # App settings > Basic (the Meta app)
-META_APP_SECRET=
-INSTAGRAM_CONFIG_ID=    # from the Unified Login configuration
-INSTAGRAM_REDIRECT_URI=http://localhost:3000/api/oauth/instagram/callback
+```bash
+npm install
+npm run typecheck
+npm test --workspaces --if-present
+npm run build
 ```
 
-Run `docker compose up -d`, open **Accounts > Connect Instagram**, choose the account, and tick Instagram on **New post**.
+## Documentation Index
 
-- Reels are MP4 or MOV, up to 300 MB, 3 seconds to 15 minutes, with the index (`moov`) at the start of the file.
-  Fanout checks this when you save the post. Codec, frame rate and resolution are only checked if you install
-  `ffprobe` and set `VIDEO_PROBE=ffprobe`.
-- **Hybrid upload (`INSTAGRAM_UPLOAD_MODE=auto`):** small videos (up to `INSTAGRAM_RUPLOAD_MAX_MB`, default `15` MB) go
-  straight to Meta via `rupload` (no public URL needed). Because Meta's `rupload` fails larger files with synchronous
-  timeouts (`ProcessingFailedError`), videos above `15` MB automatically use temporary `/media/<token>` links (`video_url`)
-  when `MEDIA_PUBLIC_URL` is configured:
-  - **Local (optional tunnel):** run `cloudflared tunnel --url http://localhost:3100`, paste the `https://...trycloudflare.com`
-    URL into `MEDIA_PUBLIC_URL` in `.env`, and run `docker compose up -d worker`. Only `apps/media` (bound to `127.0.0.1:3100`)
-    is exposed through the tunnel — the admin UI (`web:3000`) stays local.
-  - **VPS with Caddy:** set `MEDIA_PUBLIC_URL=https://your-domain` in `.env`. Caddy already routes `/media/*` to `media:3100`.
-- The Instagram login is not renewed by Fanout. It normally does not expire. If Meta rejects it, the Accounts and home
-  screens say so: reconnect the account.
-
-### Visibility defaults
-
-Fanout always sends the visibility explicitly. The default is **private** (`YOUTUBE_DEFAULT_PRIVACY`), and you can
-change it per post on the screen (private, unlisted or public). If the field were omitted, YouTube would default to
-public for unverified projects.
-
-## Optional: AI text adaptation
-
-Leave `ANTHROPIC_API_KEY` empty and Fanout uses free, rule-based templates (platform limits, hashtags, tags).
-If you set a key, **Generate versions** rewrites the text per platform with the Claude API. The model defaults to
-`claude-sonnet-5-5` and can be changed with `ANTHROPIC_MODEL`. If the AI call fails for any reason, Fanout falls
-back to the templates, and the platform limits are always re-applied to the result.
-
-## Scheduling, retries and cleanup
-
-- **Scheduling:** a scheduled post becomes a delayed job in Redis and survives restarts.
-- **Retries:** network and server errors retry with exponential backoff (5 attempts). Quota errors wait until the
-  quota reset (midnight Pacific Time) instead of failing. There is a hard ceiling of 10 attempts in total.
-- **Errors** are shown on the post page in plain language, with a **Retry** button.
-- **Video cleanup** per post: `now`, `after N days` or `never`. The file is removed only when **every** selected
-  platform has published, so a failed platform can still be retried. Abandoned uploads are removed automatically,
-  and the code never deletes anything outside `UPLOAD_DIR`.
-
-## Platform approvals
-
-Short version (details and sources in [docs/platform-approvals.md](docs/platform-approvals.md)):
-
-- **YouTube:** you do **not** need an audit to publish. `videos.insert` costs 1 quota unit and has its own bucket of
-  **100 uploads per day**, resetting at midnight Pacific Time. A compliance audit / **quota extension** is only
-  needed to **raise** that limit. See [docs/audit-checklist.md](docs/audit-checklist.md).
-- **Instagram:** for your own account no App Review is needed (Standard Access, you with a role on the app). The app
-  must belong to a business portfolio. Business Verification and App Review only matter to go Live or to serve other
-  people's accounts. Details and contradictions in the docs: [docs/platform-approvals.md](docs/platform-approvals.md).
-- **TikTok:** **Direct Post** requires passing TikTok's official audit (public Terms of Service and Privacy Policy, demo
-  video, and six mandatory UX guidelines) before posting publicly; unaudited apps are restricted to `SELF_ONLY` on
-  private test accounts. **Inbox/Draft** sends videos to the TikTok mobile app drafts (5 pending shares per 24h, no
-  caption or privacy via API). Details: [docs/platform-approvals.md](docs/platform-approvals.md) and
-  [docs/tiktok-audit-checklist.md](docs/tiktok-audit-checklist.md).
-- **Threads:** uses the *Access the Threads API* use case in the same Meta app (separate `THREADS_APP_ID` /
-  `THREADS_APP_SECRET`). Works in development mode with a **Threads Tester** account (no App Review needed for your own
-  account). MP4/MOV up to 1 GB and 5 minutes, 500 chars/UTF-8 bytes, 250 posts/24h; requires `MEDIA_PUBLIC_URL` for
-  video publishing.
-- **Facebook Page:** reuses `META_APP_ID` / `META_APP_SECRET` (`FACEBOOK_CONFIG_ID` optional). Works in development mode
-  for Pages you manage (Standard Access). Reels: 3s to 90s, 30/24h (binary `rupload` by default via
-  `FACEBOOK_UPLOAD_MODE=rupload`; `auto`/`url` `file_url` modes optional for custom VPS domains); Page Videos (> 90s)
-  use `graph-video` and `MEDIA_PUBLIC_URL`.
-
-## Security notes
-
-- Single-user login (bcrypt hash) with a signed, `httpOnly` session cookie (default 90 days via `SESSION_TTL_DAYS`,
-  automatically renewed past half its lifetime), and a limit of 5 failed attempts per 15 minutes.
-- OAuth tokens are encrypted at rest. `.env` is git-ignored and must never be committed.
-- Disconnecting an account revokes the token at Google.
-- The app is meant for one person. If you expose it on the internet, use the HTTPS setup above.
-
-## More documentation
-
-- [docs/decisions.md](docs/decisions.md): architecture decisions and why.
-- [docs/platform-approvals.md](docs/platform-approvals.md): quotas and approvals per platform.
-- [docs/audit-checklist.md](docs/audit-checklist.md): checklist and text for the YouTube quota extension form.
-- [docs/tiktok-audit-checklist.md](docs/tiktok-audit-checklist.md): UX guidelines, scope justification and demo checklist for the TikTok Direct Post audit.
-- [docs/manual-steps.md](docs/manual-steps.md): what you must do outside the code.
-- [docs/phase1-run-log.md](docs/phase1-run-log.md): record of the Phase 1 acceptance run.
-- [docs/phase2-real-test.md](docs/phase2-real-test.md): script and open questions for the first real Instagram run.
-- [docs/phase2-run-log.md](docs/phase2-run-log.md): record of the Phase 2 acceptance run.
-- [docs/phase3-real-test.md](docs/phase3-real-test.md): script and verified findings for the real TikTok run.
-- [docs/phase3-run-log.md](docs/phase3-run-log.md): record of the Phase 3 acceptance run (TikTok Sandbox and Inbox/Draft).
-- [docs/phase4-real-test.md](docs/phase4-real-test.md): script and verified findings for the real Threads and Facebook Page runs.
-- [docs/phase4-run-log.md](docs/phase4-run-log.md): record of the Phase 4 acceptance run (Threads and Facebook Page).
+| Document | Purpose |
+|---|---|
+| [docs/decisions.md](docs/decisions.md) | Architectural Decision Records (ADRs) and engineering rationale |
+| [docs/manual-steps.md](docs/manual-steps.md) | Step-by-step setup in Google Cloud, Meta Developers, and TikTok for Developers |
+| [docs/platform-approvals.md](docs/platform-approvals.md) | Platform quotas, token lifetimes, API limits, and approval requirements |
+| [docs/audit-checklist.md](docs/audit-checklist.md) | YouTube API quota extension / compliance audit checklist |
+| [docs/tiktok-audit-checklist.md](docs/tiktok-audit-checklist.md) | TikTok Direct Post UX guidelines, scope justification, and demo script |
+| [docs/phase1-run-log.md](docs/phase1-run-log.md) | Phase 1 acceptance run log (Auth + YouTube) |
+| [docs/phase2-real-test.md](docs/phase2-real-test.md) | Instagram Reels real-test script and verified findings |
+| [docs/phase2-run-log.md](docs/phase2-run-log.md) | Phase 2 acceptance run log (Instagram Reels) |
+| [docs/phase3-real-test.md](docs/phase3-real-test.md) | TikTok real-test script, Sandbox findings, and Production approval stages |
+| [docs/phase3-run-log.md](docs/phase3-run-log.md) | Phase 3 acceptance run log (TikTok Sandbox & Inbox/Draft) |
+| [docs/phase4-real-test.md](docs/phase4-real-test.md) | Threads & Facebook Page real-test script and verified findings |
+| [docs/phase4-run-log.md](docs/phase4-run-log.md) | Phase 4 acceptance run log (Threads & Facebook Page) |
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE).

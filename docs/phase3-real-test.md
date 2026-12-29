@@ -14,8 +14,20 @@ questions that the official docs did not settle. Fill in the "Result" column as 
   - **`Inbox (Draft)` mode** (`/v2/post/publish/inbox/video/init/` + direct `FILE_UPLOAD` without any tunnel) succeeded
     on a **public** account, reaching `PUBLISHED` (`SEND_TO_USER_INBOX`) with the draft notice and the **Copy TikTok
     caption** button. Full anonymized record in [phase3-run-log.md](phase3-run-log.md).
-  - **Still open:** Direct Post `SELF_ONLY` (private account), public Direct Post (awaits optional Production audit),
-    real `refresh_token` rotation after 24h, and maximum `FILE_UPLOAD` size (1 GB vs 4 GB).
+  - **Still open:** Direct Post `SELF_ONLY` (private account), public Direct Post (awaits the two separate Production
+    approvals below), real `refresh_token` rotation after 24h, and maximum `FILE_UPLOAD` size (1 GB vs 4 GB).
+
+## Production release: two separate TikTok portal approvals
+
+Unlocking public **Direct Post** in Production requires completing **two distinct approvals** in TikTok for Developers:
+
+1. **App Review (Production):** requires verified **URL properties** (domain ownership), a publicly accessible landing
+   page at `/` plus `/terms` and `/privacy` over HTTPS, and a **Sandbox demo video** showing Login Kit OAuth and the
+   posting UI.
+2. **Content Posting API — Direct Post Audit:** submitted separately via the **`Apply`** button inside
+   **Products → Content Posting API**. Until this audit is approved, Direct Post returns
+   `unaudited_client_can_only_post_to_private_accounts` on public accounts even after the main Production App Review
+   succeeds.
 
 Do the steps in [manual-steps.md](manual-steps.md) (28-32) first.
 

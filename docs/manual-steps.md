@@ -19,7 +19,8 @@ Short list of manual steps. The code cannot do these for you. Detailed instructi
        in `.env`) and run `docker compose up -d web`.
 8. [ ] Back up `.env`, especially `TOKEN_ENCRYPTION_KEY`, somewhere safe (a password manager). Without it the stored
        tokens cannot be decrypted.
-9. [ ] Decide the default visibility (`YOUTUBE_DEFAULT_PRIVACY`). It is `private` now.
+9. [ ] Review default YouTube visibility: the **New post** screen defaults to **Public** and remembers your last choice
+       in `localStorage`; `YOUTUBE_DEFAULT_PRIVACY` in `.env` remains the server-side fallback (default `private`).
 10. [ ] Optional: create an Anthropic API key and set `ANTHROPIC_API_KEY` if you want AI-written versions. It is
         billed by usage. Without it the free templates are used.
 
@@ -68,8 +69,9 @@ Menu names are the ones in Meta's docs of 2026-11-27 and may differ slightly in 
         `http://localhost` and `https://localhost`, requiring an HTTPS URL on a valid domain. A quick Cloudflare tunnel
         (`cloudflared tunnel --url http://localhost:3000`) worked for the login step itself (opening Fanout via the
         tunnel URL so the `state` cookie returns on the same host), and can be closed afterward because the system-user
-        token does not expire. For publishing larger Reels (> 15 MB) locally via `video_url`, point an optional tunnel
-        only at `apps/media` (`cloudflared tunnel --url http://localhost:3100`) and set `MEDIA_PUBLIC_URL` in `.env`.
+        token does not expire. For publishing Reels locally via `video_url` (now the default whenever `MEDIA_PUBLIC_URL`
+        is set, avoiding `rupload` HTTP 400 failures), point an optional tunnel only at `apps/media`
+        (`cloudflared tunnel --url http://localhost:3100`) and set `MEDIA_PUBLIC_URL` in `.env`.
 25. [x] Copy the **config ID** (it is not a secret) and, from **App settings > Basic**, the **App ID** and **App secret**
         (the Meta app ones, not an "Instagram app"). In `.env`: `INSTAGRAM_CONFIG_ID`, `META_APP_ID`, `META_APP_SECRET`,
         `INSTAGRAM_REDIRECT_URI` (identical to the Redirect URL). Then `docker compose up -d`.
@@ -104,13 +106,19 @@ portal.
 32. [x] Copy the **Client Key**, **Client Secret** and redirect URI into `.env` (`TIKTOK_CLIENT_KEY`,
         `TIKTOK_CLIENT_SECRET`, `TIKTOK_REDIRECT_URI`, plus optional `TIKTOK_PUBLISH_MODE=direct|inbox`) and run
         `docker compose up -d`.
-33. [ ] Later, when ready to unlock public **Direct Post** in Production: publish a public site (e.g. GitHub Pages) with
-        **Terms of Service** and **Privacy Policy**, record the demo video, and submit the app for TikTok's official
-        audit following [tiktok-audit-checklist.md](tiktok-audit-checklist.md).
+33. [ ] Later, when ready to unlock public **Direct Post** in **Production**, complete **two separate approvals** in
+        the TikTok for Developers portal (see [tiktok-audit-checklist.md](tiktok-audit-checklist.md)):
+        - **(1) App Review (Production):** verify your domain under **URL properties**, make sure the public landing
+          page at `/` plus `/terms` and `/privacy` are publicly reachable over HTTPS, and submit the Production app
+          review with a **Sandbox demo video** showing Login Kit OAuth and the posting flow.
+        - **(2) Content Posting API — Direct Post Audit:** click the separate **`Apply`** button inside
+          **Products → Content Posting API** to pass the Direct Post audit and remove the
+          `unaudited_client_can_only_post_to_private_accounts` restriction (enabling public Direct Posts on public
+          accounts).
 
 Real test: Sandbox OAuth v2, `creator_info` and **Inbox (Draft)** validated on 2026-12-23 — see
 [phase3-run-log.md](phase3-run-log.md) and [phase3-real-test.md](phase3-real-test.md). Public Direct Post awaits
-Production audit (step 33).
+Production App Review + Content Posting API Direct Post Audit (step 33).
 
 ## Threads (Phase 4: code written, not yet tested on real Threads)
 

@@ -62,6 +62,10 @@ Proven:
 Not exercised in this run:
 
 - Direct Post `SELF_ONLY` mode on a private test account.
-- Public Direct Post (requires passing TikTok's official Production audit).
+- Public Direct Post in Production, which requires **two separate approvals** in TikTok for Developers:
+  1. **App Review (Production)** — verified **URL properties**, public landing page at `/` plus `/terms` and
+     `/privacy`, and a Sandbox demo video.
+  2. **Content Posting API — Direct Post Audit** — separate submission via the **`Apply`** button inside
+     **Products → Content Posting API** to lift `unaudited_client_can_only_post_to_private_accounts`.
 - Real `refresh_token` rotation and `refresh_expires_in` behavior after 24 hours.
 - Maximum `FILE_UPLOAD` file size ceiling (1 GB vs 4 GB).

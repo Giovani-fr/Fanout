@@ -31,9 +31,26 @@ Browser to server: 5 MB chunks with `Content-Range`, resumable through a status 
 (a multiple of 256 KB), resume by querying the received range, exponential backoff on 5xx and network errors.
 Nothing loads the whole file into memory.
 
-## Visibility is always explicit, default private
-Since 2026-11-02 unverified projects are no longer forced to private, and an omitted `privacyStatus` defaults to
-public. Fanout always sends it, defaulting to `private`, changeable per post.
+## Visibility is always explicit, with unified Card 3 UX
+Since 2026-11-02 unverified YouTube projects are no longer forced to private, and an omitted `privacyStatus` defaults
+to public. Fanout always sends YouTube visibility explicitly. On `/posts/new`, Card 3 (`Platforms`) provides a unified
+`Visibility` control (`Public` / `Unlisted` / `Private`) that defaults to `Public`, persists the last choice in
+`localStorage` (with safe fallback to `Public`), and stays bidirectionally synced with the YouTube tab selector
+(`YOUTUBE_DEFAULT_PRIVACY` remains the server-side API fallback).
+
+Card 3 also includes a quick platform selection bar (inline toggle chips for every connected network, click-to-open
+tab navigation, discreet warning badges for pending requirements or length violations, and a `Select all` / `None`
+toggle). By design, this unified visibility selector applies **only** to YouTube — Instagram, Threads, and Facebook
+publish publicly via API, and **TikTok's internal Direct Post controls are never pre-filled or synchronized** so all
+six mandatory TikTok UX guidelines remain 100% intact (empty initial `Privacy`, unchecked Comment/Duet/Stitch,
+untouched Commercial Content disclosure and Music Usage Confirmation).
+
+## Public landing page on `/` (OAuth & App Review compliance)
+Middleware allows unauthenticated access to `/`, `/terms`, `/privacy`, `/login`, and public health/OAuth endpoints
+while protecting every operational route (`/posts`, `/posts/new`, `/accounts`, `/api/posts`, `/api/uploads`, etc.).
+Serving a clean, self-contained landing page on `/` alongside `/terms` and `/privacy` satisfies TikTok Production
+App Review requirements (which check a verified domain root plus legal pages without hitting a login wall) while
+keeping authenticated creators' workflow intact and exposing zero private account or post data.
 
 ## Quota errors wait instead of failing
 A quota error is scheduled after the next reset (midnight Pacific Time, DST-aware) with `moveToDelayed`, without
@@ -43,10 +60,16 @@ spending a retry attempt. A hard ceiling of 10 total attempts prevents infinite 
 A target moves to `UPLOADING` with a conditional update. Two workers (or a duplicated job) cannot upload the same
 video twice. A stale `UPLOADING` state older than 15 minutes can be claimed again.
 
-## Text adaptation: templates first, AI optional
+## Text adaptation: templates first, AI optional, strict UTF-8 byte ceiling for Threads
 Templates are free and deterministic and always work. The Claude API is opt-in (`ANTHROPIC_API_KEY`), uses
-structured output, and any failure falls back to templates. Platform limits are re-applied to AI output. No
-server-side model fallback: the app-level fallback to templates is enough and keeps behavior predictable.
+structured output, and any failure falls back to templates. Platform limits are re-applied to AI output (`clampVersions`).
+No server-side model fallback: the app-level fallback to templates is enough and keeps behavior predictable.
+
+For Threads (which enforces 500 characters and counts accents as 2 bytes and emojis as 4 bytes in UTF-8),
+`truncateBytes` and `withHashtagsBytes` enforce both `utf8ByteLength(text) <= 500` and `[...text].length <= 500`
+across the complete block (title + description + up to 5 hashtags). Truncation iterates whole grapheme clusters via
+`Intl.Segmenter` (falling back to Unicode code points) so multi-byte emojis and UTF-16 surrogate pairs are never
+split, and backtracks to whitespace boundaries when shortening with `…` so words stay intact.
 
 ## Safe cleanup
 Videos are deleted only when every selected platform has published, so failed targets can be retried. Deletion is
@@ -64,22 +87,23 @@ around Unified Login: a configuration gives a `config_id`, the login URL carries
 exchanged on `graph.facebook.com` with the Meta app ID and secret. One login can share several Instagram accounts, and
 all of them are saved with the same token.
 
-## Instagram: hybrid upload (rupload for small files, apps/media video_url for larger ones)
-The initial Phase 2 design sent every Reel straight to `rupload.facebook.com` to avoid needing a public link. In the
-first real upload test (2026-12-03), a 78.8 MB MP4 created the container and streamed to `rupload`, then failed with
-`HTTP 400: Request processing failed` (`ProcessingFailedError`), confirming Meta's short synchronous timeout on
-`rupload`.
+## Instagram: default `video_url` via `apps/media` (with `auto` and `rupload` opt-ins)
+The initial Phase 2 design sent every Reel straight to `rupload.facebook.com` to avoid needing a public link. In real
+upload tests, Meta's synchronous `rupload` failed with `HTTP 400: Request processing failed` (`ProcessingFailedError`)
+not only on larger files (78.8 MB) but also intermittently on smaller Reels (`<= 15` MB).
 
-Fanout now uses a hybrid strategy (`INSTAGRAM_UPLOAD_MODE=auto` by default):
-- Videos up to `INSTAGRAM_RUPLOAD_MAX_MB` (default `15` MB) — or all videos when `MEDIA_PUBLIC_URL` is not configured —
-  use `rupload` (`content-type: application/octet-stream`). The token only goes to the configured `rupload` host. A
-  non-retriable `rupload` failure clears `remoteRef` so a manual Retry creates a fresh container instead of reusing the
-  dead one.
-- Larger videos (when `MEDIA_PUBLIC_URL` is set to a valid `https://` URL, or whenever `INSTAGRAM_UPLOAD_MODE=url`)
-  create a temporary unguessable `/media/<token>` grant in Redis served by `apps/media` and create the container with
-  `video_url` so Meta downloads the file asynchronously. The token is revoked on `FINISHED`, terminal `ERROR`/`EXPIRED`,
-  or container creation failure, and left active during retryable `processing_timeout` polls. On retry, an `IN_PROGRESS`
-  container without `uploading_phase.bytes_transferred` goes straight back to polling instead of calling `rupload`.
+Fanout therefore defaults to **`url` mode** whenever `MEDIA_PUBLIC_URL` is configured with a valid `https://` address
+and `INSTAGRAM_UPLOAD_MODE` is left unset (falling back to `rupload` automatically when `MEDIA_PUBLIC_URL` is not
+configured), while keeping `auto` and `rupload` as explicit opt-ins:
+- **`url` (default when `MEDIA_PUBLIC_URL` is set):** creates a temporary unguessable `/media/<token>` grant in Redis
+  served by `apps/media` and creates the container with `video_url` so Meta downloads the file asynchronously. The
+  token is revoked on `FINISHED`, terminal `ERROR`/`EXPIRED`, or container creation failure, and left active during
+  retryable `processing_timeout` polls. On retry, an `IN_PROGRESS` container without `uploading_phase.bytes_transferred`
+  goes straight back to polling instead of calling `rupload`.
+- **`rupload` (fallback when `MEDIA_PUBLIC_URL` is unset, or explicit opt-in) & `auto` (hybrid opt-in above
+  `INSTAGRAM_RUPLOAD_MAX_MB`, default `15` MB):** uses `rupload` (`content-type: application/octet-stream`), sending
+  the token only to the configured `rupload` host. A non-retriable `rupload` failure clears `remoteRef` so a manual
+  Retry creates a fresh container instead of reusing the dead one.
 
 ## Instagram: check the login, do not renew it
 The system user token has no documented refresh call and by default does not expire. What can happen is that it stops
