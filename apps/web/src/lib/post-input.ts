@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { LIMITS } from "@fanout/core/adapt";
+import { LIMITS, utf8ByteLength } from "@fanout/core/adapt";
 import { validateTikTokFields } from "./tiktok-fields";
 
 export const youtubeFields = z.object({
@@ -36,15 +36,15 @@ export const tiktokFields = z
     }
   });
 
-const utf8ByteLength = (s: string) => new TextEncoder().encode(s).length;
-
 /** Threads post text (includes hashtags): max 500 characters and 500 UTF-8 bytes. */
 export const threadsFields = z.object({
   caption: z
     .string()
-    .max(LIMITS.threads.caption, `Threads text: ${LIMITS.threads.caption} characters at most.`)
+    .refine((s) => Array.from(s).length <= LIMITS.threads.caption, {
+      message: `Threads text: ${LIMITS.threads.caption} characters at most.`,
+    })
     .refine((s) => utf8ByteLength(s) <= LIMITS.threads.caption, {
-      message: `Threads text: ${LIMITS.threads.caption} UTF-8 bytes at most (emojis count in UTF-8).`,
+      message: `Threads text: ${LIMITS.threads.caption} UTF-8 bytes at most (accents and emojis count in UTF-8).`,
     }),
 });
 

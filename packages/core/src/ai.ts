@@ -17,7 +17,7 @@ Rules:
 - YouTube: title up to ${LIMITS.youtube.title} characters, searchable and clear. Description is a longer, well-structured text (short intro first, then details) without hashtags inside it. Provide SEO "tags" (plain keywords or short phrases, no #) and up to ${LIMITS.youtube.hashtags} hashtags.
 - Instagram: a short, engaging caption (hook in the first line), up to ${LIMITS.instagram.caption} characters. Up to 10 relevant hashtags.
 - TikTok: a very short caption (ideally under ${LIMITS.tiktok.softCaption} characters), casual tone. Up to 5 hashtags.
-- Threads: a conversational, concise text up to ${LIMITS.threads.caption} bytes UTF-8 (500 characters; emojis count in UTF-8). Up to ${LIMITS.threads.hashtags} hashtags.
+- Threads: a conversational, concise text strictly under ${LIMITS.threads.caption} UTF-8 bytes and ${LIMITS.threads.caption} characters (accented letters use 2 bytes and emojis use 4 bytes in UTF-8). Up to ${LIMITS.threads.hashtags} hashtags.
 - Facebook: an engaging caption for Facebook Page Reels/Videos up to ${LIMITS.facebook.caption} characters. Up to ${LIMITS.facebook.hashtags} hashtags.
 - Hashtags are returned without the "#" character, one word each (letters, digits or underscore).
 - Do not put hashtags inside caption or description text; they are returned separately.`;

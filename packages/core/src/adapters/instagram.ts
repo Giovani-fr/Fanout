@@ -23,17 +23,17 @@ import {
  * chosen in the configuration (by default it does not expire). `/me` is the system user, not the Instagram account:
  * the accounts come from `/me/assigned_instagram_accounts`.
  *
- * Publishing a Reel supports two upload paths (hybrid mode by default):
- *   A. Resumable upload (rupload) — used for smaller videos (or when MEDIA_PUBLIC_URL is not configured):
- *      1. POST graph /<ig-user>/media  (media_type=REELS, upload_type=resumable)  -> container id (+ upload uri)
- *      2. POST rupload /ig-api-upload/<version>/<container>  (Authorization: OAuth, content-type: application/octet-stream, offset, file_size, bytes)
- *      3. GET graph /<container>?fields=status_code  until FINISHED (docs: once a minute, at most 5 minutes)
- *      4. POST graph /<ig-user>/media_publish  (creation_id)  -> media id;  GET /<media>?fields=permalink
- *   B. Public temporary URL (`video_url` via `apps/media`) — preferred for larger videos when MEDIA_PUBLIC_URL is set,
- *      because Meta's rupload processes uploads synchronously and fails larger files with HTTP 400 ProcessingFailedError:
+ * Publishing a Reel supports two upload paths (defaults to `url` when MEDIA_PUBLIC_URL is configured, falling back to `rupload` otherwise; `auto` and `rupload` remain explicit opt-ins):
+ *   A. Public temporary URL (`video_url` via `apps/media`) — default whenever MEDIA_PUBLIC_URL is configured,
+ *      avoiding Meta's synchronous rupload HTTP 400 ProcessingFailedError on Reels:
  *      1. Create a temporary unguessable `/media/<token>` grant in Redis (apps/media)
  *      2. POST graph /<ig-user>/media  (media_type=REELS, video_url=<https://.../media/<token>>)  -> container id
  *      3. GET graph /<container>?fields=status_code  until FINISHED (revoke token once FINISHED or terminal ERROR/EXPIRED)
+ *      4. POST graph /<ig-user>/media_publish  (creation_id)  -> media id;  GET /<media>?fields=permalink
+ *   B. Resumable upload (rupload) — fallback when MEDIA_PUBLIC_URL is not configured, or when opted in via `rupload` / `auto`:
+ *      1. POST graph /<ig-user>/media  (media_type=REELS, upload_type=resumable)  -> container id (+ upload uri)
+ *      2. POST rupload /ig-api-upload/<version>/<container>  (Authorization: OAuth, content-type: application/octet-stream, offset, file_size, bytes)
+ *      3. GET graph /<container>?fields=status_code  until FINISHED (docs: once a minute, at most 5 minutes)
  *      4. POST graph /<ig-user>/media_publish  (creation_id)  -> media id;  GET /<media>?fields=permalink
  *
  * The container id is saved on the target (remoteRef) right after step 1/2 so a retry resumes instead of starting over.
@@ -83,9 +83,9 @@ export const DEFAULT_RUPLOAD_MAX_MB = 15;
 const DEFAULT_API_VERSION = "v27.0";
 
 export function instagramUploadMode(env: NodeJS.ProcessEnv = process.env): InstagramUploadMode {
-  const raw = (env.INSTAGRAM_UPLOAD_MODE ?? "auto").trim().toLowerCase();
+  const raw = (env.INSTAGRAM_UPLOAD_MODE ?? "").trim().toLowerCase();
   if (raw === "url" || raw === "rupload" || raw === "auto") return raw;
-  return "auto";
+  return parseMediaPublicUrl(env.MEDIA_PUBLIC_URL) ? "url" : "rupload";
 }
 
 export function instagramRuploadMaxMb(env: NodeJS.ProcessEnv = process.env): number {
@@ -466,9 +466,12 @@ export function createInstagramAdapter(endpoints: InstagramEndpoints = INSTAGRAM
     if (!igUser) throw new PlatformError("no_account", "The Instagram account is not known. Reconnect it and try again.");
     const progress = input.onProgress ?? (() => undefined);
     const caption = truncate(typeof input.fields.caption === "string" ? input.fields.caption : "", LIMITS.instagram.caption);
-    const mode = options.uploadMode ?? instagramUploadMode();
-    const ruploadMaxMb = options.ruploadMaxMb ?? instagramRuploadMaxMb();
     const mediaUrls = options.mediaUrls;
+    const envMode = (process.env.INSTAGRAM_UPLOAD_MODE ?? "").trim().toLowerCase();
+    const explicitEnvMode: InstagramUploadMode | null =
+      envMode === "url" || envMode === "rupload" || envMode === "auto" ? envMode : null;
+    const mode: InstagramUploadMode = options.uploadMode ?? explicitEnvMode ?? (mediaUrls ? "url" : "rupload");
+    const ruploadMaxMb = options.ruploadMaxMb ?? instagramRuploadMaxMb();
 
     let container = input.remoteRef ?? null;
     let uploadFrom: number | null = 0; // null = the bytes are already on Instagram (or fetched via video_url)

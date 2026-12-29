@@ -1,11 +1,29 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { LIMITS, parseHashtags, formatHashtags, type Privacy, type Versions } from "@fanout/core/adapt";
+import { LIMITS, parseHashtags, formatHashtags, utf8ByteLength, type Privacy, type Versions } from "@fanout/core/adapt";
 import { validateTikTokFields } from "@/lib/tiktok-fields";
 import { UploadField } from "./upload-field";
 
 type Tab = "YOUTUBE" | "INSTAGRAM" | "TIKTOK" | "THREADS" | "FACEBOOK";
+const ALL_TABS: readonly Tab[] = ["YOUTUBE", "INSTAGRAM", "TIKTOK", "THREADS", "FACEBOOK"];
+const PLATFORM_LABELS: Record<Tab, string> = {
+  YOUTUBE: "YouTube",
+  INSTAGRAM: "Instagram",
+  TIKTOK: "TikTok",
+  THREADS: "Threads",
+  FACEBOOK: "Facebook",
+};
+const VISIBILITY_STORAGE_KEY = "fanout:visibility";
+const VISIBILITY_OPTIONS: readonly { value: Privacy; label: string }[] = [
+  { value: "public", label: "Public" },
+  { value: "unlisted", label: "Unlisted" },
+  { value: "private", label: "Private" },
+];
+
+function parseStoredVisibility(raw: string | null): Privacy {
+  return raw === "public" || raw === "unlisted" || raw === "private" ? raw : "public";
+}
 type Account = { id: string; displayName: string; problem?: string };
 type Accounts = { YOUTUBE: Account[]; INSTAGRAM: Account[]; TIKTOK: Account[]; THREADS: Account[]; FACEBOOK: Account[] };
 
@@ -39,14 +57,15 @@ function Counter({ value, max }: { value: string; max: number }) {
   );
 }
 
-const utf8Bytes = (s: string) => new TextEncoder().encode(s).length;
+const codePoints = (s: string) => Array.from(s).length;
 
 function ByteCounter({ value, max }: { value: string; max: number }) {
-  const bytes = utf8Bytes(value);
-  const over = bytes > max || value.length > max;
+  const chars = codePoints(value);
+  const bytes = utf8ByteLength(value);
+  const over = bytes > max || chars > max;
   return (
-    <span className={`counter${over ? " counter-over" : ""}`}>
-      {bytes}/{max}
+    <span className={`counter${over ? " counter-over" : ""}`} title={`${chars} characters, ${bytes} UTF-8 bytes (max ${max})`}>
+      {chars !== bytes ? `${chars} chars · ${bytes}/${max} B` : `${bytes}/${max}`}
     </span>
   );
 }
@@ -118,6 +137,7 @@ export function NewPostForm({
   const [ttConsent, setTtConsent] = useState(false);
 
   const [savedWarnings, setSavedWarnings] = useState<string[]>([]);
+  const [visibility, setVisibility] = useState<Privacy>("public");
   const [ytTags, setYtTags] = useState("");
   const [when, setWhen] = useState<"now" | "schedule">("now");
   const [scheduledAt, setScheduledAt] = useState("");
@@ -126,6 +146,29 @@ export function NewPostForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [savedId, setSavedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(VISIBILITY_STORAGE_KEY);
+      if (saved) {
+        const next = parseStoredVisibility(saved);
+        setVisibility(next);
+        setVersions((v) => (v ? { ...v, YOUTUBE: { ...v.YOUTUBE, privacy: next } } : v));
+      }
+    } catch {
+      // Safe fallback to "public" when localStorage is unavailable.
+    }
+  }, []);
+
+  function updateVisibility(next: Privacy) {
+    setVisibility(next);
+    try {
+      window.localStorage.setItem(VISIBILITY_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage write failures.
+    }
+    setVersions((v) => (v ? { ...v, YOUTUBE: { ...v.YOUTUBE, privacy: next } } : v));
+  }
 
   // Fetch TikTok creator_info whenever TikTok is enabled or the selected TikTok account changes.
   useEffect(() => {
@@ -179,8 +222,12 @@ export function NewPostForm({
     const json = await res.json().catch(() => ({}));
     setBusy(false);
     if (!res.ok) return setError(json.error ?? "Could not generate versions.");
-    setVersions(json.versions);
-    setYtTags((json.versions as Versions).YOUTUBE.tags.join(", "));
+    const generated = json.versions as Versions;
+    setVersions({
+      ...generated,
+      YOUTUBE: { ...generated.YOUTUBE, privacy: visibility },
+    });
+    setYtTags(generated.YOUTUBE.tags.join(", "));
     setFbTitle(title.trim().slice(0, 255));
     setMode(json.mode);
     setNotice(json.notice ?? "");
@@ -291,15 +338,29 @@ export function NewPostForm({
               : ""
       : "";
 
-  const youtubeReady = toYoutube && !!accountId;
+  const threadsChars = versions ? codePoints(versions.THREADS.caption) : 0;
+  const threadsBytes = versions ? utf8ByteLength(versions.THREADS.caption) : 0;
+  const threadsOverLimit = threadsChars > LIMITS.threads.caption || threadsBytes > LIMITS.threads.caption;
+  const threadsError =
+    toThreads && versions
+      ? !thAccountId
+        ? "Select a Threads account."
+        : threadsOverLimit
+          ? `Threads text exceeds 500 characters / UTF-8 bytes (${threadsChars} chars, ${threadsBytes}/500 bytes).`
+          : ""
+      : "";
+
+  const youtubeReady =
+    toYoutube &&
+    !!accountId &&
+    versions !== null &&
+    versions.YOUTUBE.title.trim().length > 0 &&
+    versions.YOUTUBE.title.length <= LIMITS.youtube.title &&
+    utf8ByteLength(versions.YOUTUBE.description) <= LIMITS.youtube.descriptionBytes &&
+    versions.YOUTUBE.hashtags.length <= LIMITS.youtube.hashtags;
   const instagramReady = toInstagram && !!igAccountId && versions !== null && versions.INSTAGRAM.caption.length <= LIMITS.instagram.caption;
   const tiktokReady = toTiktok && !!ttAccountId && versions !== null && !tiktokValidationError;
-  const threadsReady =
-    toThreads &&
-    !!thAccountId &&
-    versions !== null &&
-    versions.THREADS.caption.length <= LIMITS.threads.caption &&
-    utf8Bytes(versions.THREADS.caption) <= LIMITS.threads.caption;
+  const threadsReady = toThreads && !!thAccountId && versions !== null && !threadsOverLimit;
   const facebookReady =
     toFacebook && !!fbAccountId && versions !== null && versions.FACEBOOK.caption.length <= LIMITS.facebook.caption && fbTitle.length <= 255;
   const selectionOk =
@@ -311,7 +372,10 @@ export function NewPostForm({
     (toYoutube || toInstagram || toTiktok || toThreads || toFacebook);
   const canPublish = !!uploadId && !!versions && selectionOk && !busy && (when === "now" || !!scheduledAt);
 
+  const selectedIgAccount = accounts.INSTAGRAM.find((a) => a.id === igAccountId);
   const selectedTikTokAccount = accounts.TIKTOK.find((a) => a.id === ttAccountId);
+  const selectedThreadsAccount = accounts.THREADS.find((a) => a.id === thAccountId);
+  const selectedFbAccount = accounts.FACEBOOK.find((a) => a.id === fbAccountId);
   const brandedContentActive = ttCommercial && ttBrandContent;
 
   const tabEnabled: Record<Tab, boolean> = {
@@ -320,6 +384,59 @@ export function NewPostForm({
     TIKTOK: toTiktok,
     THREADS: toThreads,
     FACEBOOK: toFacebook,
+  };
+
+  const connectedTabs = ALL_TABS.filter((t) => accounts[t].length > 0);
+  const allConnectedSelected = connectedTabs.length > 0 && connectedTabs.every((t) => tabEnabled[t]);
+
+  function setPlatformEnabled(platform: Tab, enabled: boolean) {
+    if (accounts[platform].length === 0) return;
+    if (platform === "YOUTUBE") setToYoutube(enabled);
+    else if (platform === "INSTAGRAM") setToInstagram(enabled);
+    else if (platform === "TIKTOK") setToTiktok(enabled);
+    else if (platform === "THREADS") setToThreads(enabled);
+    else if (platform === "FACEBOOK") setToFacebook(enabled);
+  }
+
+  const platformWarnings: Record<Tab, string> = {
+    YOUTUBE:
+      toYoutube && versions
+        ? !accountId
+          ? "Select a YouTube channel."
+          : !versions.YOUTUBE.title.trim()
+            ? "YouTube title is required."
+            : versions.YOUTUBE.title.length > LIMITS.youtube.title
+              ? `YouTube title exceeds ${LIMITS.youtube.title} characters.`
+              : utf8ByteLength(versions.YOUTUBE.description) > LIMITS.youtube.descriptionBytes
+                ? `YouTube description exceeds ${LIMITS.youtube.descriptionBytes} bytes.`
+                : versions.YOUTUBE.hashtags.length > LIMITS.youtube.hashtags
+                  ? `YouTube allows up to ${LIMITS.youtube.hashtags} hashtags.`
+                  : ""
+        : "",
+    INSTAGRAM:
+      toInstagram && versions
+        ? !igAccountId
+          ? "Select an Instagram account."
+          : selectedIgAccount?.problem
+            ? selectedIgAccount.problem
+            : versions.INSTAGRAM.caption.length > LIMITS.instagram.caption
+              ? `Instagram caption exceeds ${LIMITS.instagram.caption} characters.`
+              : ""
+        : "",
+    TIKTOK: toTiktok && versions ? selectedTikTokAccount?.problem || tiktokValidationError : "",
+    THREADS: toThreads && versions ? selectedThreadsAccount?.problem || threadsError : "",
+    FACEBOOK:
+      toFacebook && versions
+        ? !fbAccountId
+          ? "Select a Facebook Page."
+          : selectedFbAccount?.problem
+            ? selectedFbAccount.problem
+            : fbTitle.length > 255
+              ? "Facebook title exceeds 255 characters."
+              : versions.FACEBOOK.caption.length > LIMITS.facebook.caption
+                ? `Facebook caption exceeds ${LIMITS.facebook.caption} characters.`
+                : ""
+        : "",
   };
 
   return (
@@ -379,8 +496,87 @@ export function NewPostForm({
               <h2>Platforms</h2>
             </div>
 
+            <div className="platform-quick-controls">
+              <div className="platform-quick-section">
+                <div className="platform-quick-head">
+                  <span className="field-label">Publish to</span>
+                  {connectedTabs.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => {
+                        const selectAll = !allConnectedSelected;
+                        for (const p of connectedTabs) setPlatformEnabled(p, selectAll);
+                      }}
+                    >
+                      {allConnectedSelected ? "None" : "Select all"}
+                    </button>
+                  )}
+                </div>
+
+                {connectedTabs.length === 0 ? (
+                  <p className="field-hint">
+                    No connected accounts yet. <a href="/accounts">Connect accounts first</a>.
+                  </p>
+                ) : (
+                  <div className="platform-chips" role="group" aria-label="Quick platform selection">
+                    {connectedTabs.map((p) => {
+                      const enabled = tabEnabled[p];
+                      const warn = platformWarnings[p];
+                      return (
+                        <div
+                          key={p}
+                          className={`platform-chip${enabled ? " platform-chip-enabled" : ""}${tab === p ? " platform-chip-active" : ""}${warn ? " platform-chip-warning" : ""}`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={enabled}
+                            onChange={(e) => setPlatformEnabled(p, e.target.checked)}
+                            aria-label={`Publish to ${PLATFORM_LABELS[p]}`}
+                          />
+                          <button type="button" className="platform-chip-name" onClick={() => setTab(p)}>
+                            <span>{PLATFORM_LABELS[p]}</span>
+                            {warn && (
+                              <span className="platform-chip-warn" title={warn} aria-label={warn}>
+                                !
+                              </span>
+                            )}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="visibility-control">
+                <div className="visibility-control-row">
+                  <span className="field-label" id="unified-visibility-label">
+                    Visibility
+                  </span>
+                  <div className="segmented-control" role="radiogroup" aria-labelledby="unified-visibility-label">
+                    {VISIBILITY_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={visibility === opt.value}
+                        className={`segmented-option${visibility === opt.value ? " segmented-option-active" : ""}`}
+                        onClick={() => updateVisibility(opt.value)}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <p className="field-hint">
+                  Applies to YouTube. Instagram, Threads, and Facebook publish publicly via API. TikTok visibility is chosen inside the TikTok tab.
+                </p>
+              </div>
+            </div>
+
             <div role="tablist" className="platform-tabs" aria-label="Platforms">
-              {(["YOUTUBE", "INSTAGRAM", "TIKTOK", "THREADS", "FACEBOOK"] as Tab[]).map((t) => (
+              {ALL_TABS.map((t) => (
                 <button
                   key={t}
                   type="button"
@@ -390,15 +586,7 @@ export function NewPostForm({
                   className={`platform-tab${tab === t ? " platform-tab-active" : ""}`}
                 >
                   <span className={`tab-dot${tabEnabled[t] ? " tab-dot-enabled" : ""}`} aria-hidden="true" />
-                  {t === "YOUTUBE"
-                    ? "YouTube"
-                    : t === "INSTAGRAM"
-                      ? "Instagram"
-                      : t === "TIKTOK"
-                        ? "TikTok"
-                        : t === "THREADS"
-                          ? "Threads"
-                          : "Facebook"}
+                  {PLATFORM_LABELS[t]}
                 </button>
               ))}
             </div>
@@ -473,11 +661,11 @@ export function NewPostForm({
                   <select
                     className="select select-inline"
                     value={versions.YOUTUBE.privacy}
-                    onChange={(e) => patch("YOUTUBE", { privacy: e.target.value as Privacy })}
+                    onChange={(e) => updateVisibility(e.target.value as Privacy)}
                   >
-                    <option value="private">Private</option>
-                    <option value="unlisted">Unlisted</option>
                     <option value="public">Public</option>
+                    <option value="unlisted">Unlisted</option>
+                    <option value="private">Private</option>
                   </select>
                 </label>
               </div>
@@ -980,6 +1168,7 @@ export function NewPostForm({
               </div>
             </div>
 
+            {toThreads && threadsError && <p className="alert alert-warning">{threadsError}</p>}
             {toTiktok && tiktokValidationError && <p className="alert alert-warning">TikTok: {tiktokValidationError}</p>}
 
             <div className="publish-bar">

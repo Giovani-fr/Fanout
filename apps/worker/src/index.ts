@@ -45,8 +45,10 @@ if (mediaPublicUrl) {
   registerAdapter(createInstagramAdapter(INSTAGRAM_ENDPOINTS, { mediaUrls }));
   registerAdapter(createThreadsAdapter(THREADS_ENDPOINTS, { mediaUrls }));
   registerAdapter(createFacebookAdapter(FACEBOOK_ENDPOINTS, { mediaUrls }));
+  const igMode = instagramUploadMode();
+  const igSummary = igMode === "auto" ? `auto/${instagramRuploadMaxMb()}MB` : igMode;
   console.log(
-    `[worker] instagram, threads & facebook video_url enabled (${mediaPublicUrl}, instagram=${instagramUploadMode()}/${instagramRuploadMaxMb()}MB, facebook=${facebookUploadMode()}/${facebookRuploadMaxMb()}MB)`,
+    `[worker] instagram, threads & facebook video_url enabled (${mediaPublicUrl}, instagram=${igSummary}, facebook=${facebookUploadMode()}/${facebookRuploadMaxMb()}MB)`,
   );
 }
 

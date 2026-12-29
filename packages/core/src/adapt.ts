@@ -69,17 +69,68 @@ export function truncate(text: string, max: number): string {
   return `${base.trimEnd()}…`;
 }
 
+const utf8Encoder = new TextEncoder();
+
+/** Returns the UTF-8 byte length of a string (works identically in Node and browsers). */
+export function utf8ByteLength(text: string): number {
+  return utf8Encoder.encode(text).length;
+}
+
+/** Splits text into whole grapheme clusters (or Unicode code points) so emojis and surrogate pairs are never split. */
+function splitGraphemes(text: string): string[] {
+  if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
+    const seg = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+    return Array.from(seg.segment(text), (s) => s.segment);
+  }
+  return Array.from(text);
+}
+
+/**
+ * Truncates text so both UTF-8 byte length and Unicode code point count stay <= maxBytes.
+ * Never splits UTF-16 surrogate pairs or grapheme clusters (emojis), preserves word boundaries
+ * whenever possible, and appends "…" (3 UTF-8 bytes) when text is shortened.
+ */
 export function truncateBytes(text: string, maxBytes: number): string {
   const t = text.trim();
-  const enc = new TextEncoder();
-  if (enc.encode(t).length <= maxBytes) return t;
-  if (maxBytes < 3) return "";
-  // Iterate whole Unicode code points so multi-byte emojis are never split mid-surrogate.
-  const chars = Array.from(t);
-  while (chars.length > 0 && enc.encode(chars.join("")).length > maxBytes - 3) {
-    chars.pop();
+  if (maxBytes <= 0) return "";
+  if (utf8ByteLength(t) <= maxBytes && Array.from(t).length <= maxBytes) return t;
+  const ellipsis = "…";
+  const ellipsisBytes = utf8ByteLength(ellipsis); // 3 bytes in UTF-8
+  if (maxBytes < ellipsisBytes) return "";
+
+  const limit = maxBytes - ellipsisBytes;
+  const units = splitGraphemes(t);
+  let usedBytes = 0;
+  let usedCodePoints = 0;
+  let end = 0;
+
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    const uBytes = utf8ByteLength(u);
+    const uPoints = Array.from(u).length;
+    if (usedBytes + uBytes > limit || usedCodePoints + uPoints > maxBytes - 1) break;
+    usedBytes += uBytes;
+    usedCodePoints += uPoints;
+    end = i + 1;
   }
-  return `${chars.join("").trimEnd()}…`;
+
+  let cut = units.slice(0, end).join("");
+  const nextUnit = units[end];
+
+  // If the cut landed inside a word, backtrack to the last whitespace so words stay intact.
+  if (cut.length > 0 && nextUnit !== undefined && !/\s/.test(nextUnit) && !/\s$/.test(cut)) {
+    const lastSpaceMatch = cut.match(/^([\s\S]*)\s+\S+$/);
+    if (lastSpaceMatch) {
+      const candidate = lastSpaceMatch[1].trimEnd();
+      if (candidate.length > 0 && utf8ByteLength(candidate) >= limit * 0.5) {
+        cut = candidate;
+      }
+    }
+  }
+
+  cut = cut.trimEnd();
+  if (!cut) return "";
+  return `${cut}${ellipsis}`;
 }
 
 const STOPWORDS = new Set(["with", "from", "that", "this", "your", "have", "para", "como", "com", "uma", "dos", "das"]);
@@ -116,16 +167,20 @@ function withHashtags(body: string, tags: string[], max: number): string {
   return body.trim() ? `${truncate(body, budget)}\n\n${line}` : line;
 }
 
-/** Same as withHashtags, enforcing a UTF-8 byte ceiling (also guarantees UTF-16 length <= maxBytes). */
+/** Same as withHashtags, enforcing a UTF-8 byte and code-point ceiling over the full block (body + hashtags). */
 function withHashtagsBytes(body: string, tags: string[], maxBytes: number): string {
-  const enc = new TextEncoder();
   const line = formatHashtags(tags);
   if (!line) return truncateBytes(body, maxBytes);
-  const lineBytes = enc.encode(line).length;
-  const budget = maxBytes - lineBytes - 2;
-  if (budget <= 0) return truncateBytes(line, maxBytes);
   const trimmed = body.trim();
-  return trimmed ? `${truncateBytes(trimmed, budget)}\n\n${line}` : truncateBytes(line, maxBytes);
+  if (!trimmed) return truncateBytes(line, maxBytes);
+  const separator = "\n\n";
+  const lineBytes = utf8ByteLength(line);
+  const sepBytes = utf8ByteLength(separator);
+  const budget = maxBytes - lineBytes - sepBytes;
+  if (budget < 4) return truncateBytes(line, maxBytes);
+  const truncatedBody = truncateBytes(trimmed, budget);
+  if (!truncatedBody) return truncateBytes(line, maxBytes);
+  return truncateBytes(`${truncatedBody}${separator}${line}`, maxBytes);
 }
 
 export function adaptWithTemplates(base: BaseText, defaultPrivacy: Privacy = "private"): Versions {

@@ -340,6 +340,43 @@ test("video_url (url mode): fails clearly without mediaUrls; auto mode below thr
   assert.equal(find("POST", "/ig-api-upload/").length, 1);
 });
 
+test("default upload mode: uses video_url even for small videos when mediaUrls is configured, while auto/rupload remain explicit opt-ins", async () => {
+  const store = memoryGrantStore();
+  const createdTokens: string[] = [];
+  const baseProvider = createMediaUrlProvider(store, "https://media.example.com");
+  const mediaUrls = {
+    async create(g: Parameters<typeof baseProvider.create>[0]) {
+      const res = await baseProvider.create(g);
+      createdTokens.push(res.token);
+      return res;
+    },
+    revoke: (t: string) => baseProvider.revoke(t),
+  };
+
+  // Default (INSTAGRAM_UPLOAD_MODE unset) + mediaUrls configured: uses video_url even though video is ~200 KB (<= 15 MB).
+  plan();
+  await adapter(5, { mediaUrls }).publish(input());
+  assert.equal(createdTokens.length, 1, "default mode with MEDIA_PUBLIC_URL uses video_url for small videos");
+  assert.equal(find("POST", "/ig-api-upload/").length, 0, "rupload is not called by default when mediaUrls is available");
+  assert.ok(form(containers()[0]).get("video_url")?.startsWith("https://media.example.com/media/"));
+
+  // Explicit opt-in INSTAGRAM_UPLOAD_MODE=rupload forces rupload even with mediaUrls configured.
+  calls.length = 0;
+  process.env.INSTAGRAM_UPLOAD_MODE = "rupload";
+  plan();
+  await adapter(5, { mediaUrls }).publish(input());
+  assert.equal(createdTokens.length, 1, "rupload opt-in does not create a media token");
+  assert.equal(find("POST", "/ig-api-upload/").length, 1, "rupload opt-in uploads via rupload");
+
+  // Explicit opt-in INSTAGRAM_UPLOAD_MODE=auto on a small file (<= 15 MB) uses rupload.
+  calls.length = 0;
+  process.env.INSTAGRAM_UPLOAD_MODE = "auto";
+  plan();
+  await adapter(5, { mediaUrls }).publish(input());
+  assert.equal(createdTokens.length, 1, "auto opt-in on small file does not create a media token");
+  assert.equal(find("POST", "/ig-api-upload/").length, 1, "auto opt-in on small file uses rupload");
+});
+
 test("video_url: POST /media failure and terminal ERROR status revoke the temporary token", async () => {
   const store = memoryGrantStore();
   const createdTokens: string[] = [];

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adaptWithTemplates, LIMITS, parseHashtags, truncate } from "./adapt";
+import { adaptWithTemplates, clampVersions, LIMITS, parseHashtags, truncate, truncateBytes } from "./adapt";
 
 test("parseHashtags cleans, dedupes and drops the #", () => {
   assert.deepEqual(parseHashtags("#Recipe, quick  #dinner #recipe !!"), ["Recipe", "quick", "dinner"]);
@@ -48,11 +48,63 @@ test("hashtags go at the end of captions and the default privacy is kept", () =>
 test("Threads caption respects 500 UTF-8 bytes even with multi-byte emojis", () => {
   const emojis = "🔥".repeat(200); // 200 emojis = 400 UTF-16 code units, 800 UTF-8 bytes
   const v = adaptWithTemplates({ title: emojis, description: emojis, hashtags: ["a", "b", "c", "d", "e", "f"] });
-  const bytes = new TextEncoder().encode(v.THREADS.caption).length;
+  const bytes = Buffer.byteLength(v.THREADS.caption, "utf8");
+  const codePoints = [...v.THREADS.caption].length;
   assert.ok(bytes <= LIMITS.threads.caption, `expected <= 500 UTF-8 bytes, got ${bytes}`);
-  assert.ok(v.THREADS.caption.length <= LIMITS.threads.caption);
+  assert.ok(codePoints <= LIMITS.threads.caption, `expected <= 500 code points, got ${codePoints}`);
   assert.equal(v.THREADS.hashtags.length, LIMITS.threads.hashtags);
   assert.ok(!/[\uD800-\uDFFF]/.test(v.THREADS.caption.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, "")), "no lone surrogate");
+});
+
+test("Threads caption with long Portuguese text (accents + emojis + hashtags) stays <= 500 bytes and code points with intact words", () => {
+  const title = "Automação de produção e organização prática no dia a dia ✨🚀";
+  const description = [
+    "Neste vídeo mostramos como estruturar uma operação enxuta com revisão de processos, medição contínua e padrões claros de comunicação entre equipes.",
+    "Quando cada etapa tem critérios objetivos, a execução fica mais previsível, o retrabalho cai e sobra atenção para decisões estratégicas 💡⚙️.",
+    "Também compartilhamos exemplos práticos de organização de filas, verificação de qualidade, alertas rápidos e documentação acessível para toda a equipe 📊✅.",
+    "Salve esta publicação para revisar com calma e compartilhe com quem está modernizando rotinas técnicas e operacionais neste mês! 🔥🌟",
+  ].join(" ");
+  const hashtags = ["automação", "produção", "organização", "eficiência", "tecnologia", "extraTag"];
+
+  const v = adaptWithTemplates({ title, description, hashtags });
+  const caption = v.THREADS.caption;
+  const bytes = Buffer.byteLength(caption, "utf8");
+  const codePoints = [...caption].length;
+
+  assert.ok(bytes <= LIMITS.threads.caption, `expected <= 500 UTF-8 bytes, got ${bytes}`);
+  assert.ok(codePoints <= LIMITS.threads.caption, `expected <= 500 code points, got ${codePoints}`);
+  assert.equal(v.THREADS.hashtags.length, LIMITS.threads.hashtags);
+  assert.ok(caption.endsWith("#automação #produção #organização #eficiência #tecnologia"), "keeps up to 5 hashtags at the end");
+  assert.ok(!/[\uD800-\uDFFF]/.test(caption.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, "")), "never splits surrogate pairs");
+
+  // Body before the hashtags block must end with "…" on a clean word boundary (not mid-word).
+  const bodyPart = caption.split("\n\n").slice(0, -1).join("\n\n");
+  assert.ok(bodyPart.endsWith("…"), "truncated body ends with ellipsis");
+  const lastToken = bodyPart.slice(0, -1).split(/\s+/).pop() ?? "";
+  assert.ok(
+    `${title}\n\n${description}`.split(/\s+/).includes(lastToken),
+    `expected whole word before ellipsis, got "${lastToken}"`,
+  );
+});
+
+test("truncateBytes preserves word boundaries and never breaks multi-byte emojis or accents", () => {
+  const sample = "Descrição técnica com acentuação ótima e foguete 🚀 para validar o corte exato sem quebrar palavras";
+  const out = truncateBytes(sample, 60);
+  assert.ok(Buffer.byteLength(out, "utf8") <= 60);
+  assert.ok([...out].length <= 60);
+  assert.ok(out.endsWith("…"));
+  assert.ok(!/[\uD800-\uDFFF]/.test(out.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, "")));
+  const lastWord = out.slice(0, -1).split(/\s+/).pop() ?? "";
+  assert.ok(sample.split(/\s+/).includes(lastWord), `expected intact word before ellipsis, got "${lastWord}"`);
+});
+
+test("clampVersions keeps Threads under 500 UTF-8 bytes and code points for Portuguese AI output", () => {
+  const longPt = "Revisão completa de estratégias de organização, medição e melhoria contínua com exemplos práticos e resultados reais 🚀✨ ".repeat(8);
+  const v = clampVersions({ THREADS: { caption: longPt, hashtags: ["gestão", "rotina", "ação", "foco", "dados", "extra"] } }, "public");
+  assert.ok(Buffer.byteLength(v.THREADS.caption, "utf8") <= LIMITS.threads.caption);
+  assert.ok([...v.THREADS.caption].length <= LIMITS.threads.caption);
+  assert.equal(v.THREADS.hashtags.length, LIMITS.threads.hashtags);
+  assert.ok(v.THREADS.caption.endsWith("…"));
 });
 
 test("works with an empty description and no hashtags", () => {
@@ -60,8 +112,6 @@ test("works with an empty description and no hashtags", () => {
   assert.equal(v.INSTAGRAM.caption, "Only a title");
   assert.equal(v.YOUTUBE.description, "");
 });
-
-import { clampVersions } from "./adapt";
 
 test("clampVersions enforces limits on untrusted input", () => {
   const v = clampVersions(

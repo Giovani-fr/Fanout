@@ -193,11 +193,22 @@ test("MEDIA_PUBLIC_URL requires https:// and strips trailing slashes; invalid va
   assert.equal(warnings.length, 2);
 });
 
-test("INSTAGRAM_UPLOAD_MODE and INSTAGRAM_RUPLOAD_MAX_MB parse safely with defaults", () => {
-  assert.equal(instagramUploadMode({}), "auto");
+test("INSTAGRAM_UPLOAD_MODE and INSTAGRAM_RUPLOAD_MAX_MB parse safely with MEDIA_PUBLIC_URL-aware defaults", () => {
+  // Without MEDIA_PUBLIC_URL: defaults to rupload
+  assert.equal(instagramUploadMode({}), "rupload");
+  assert.equal(instagramUploadMode({ MEDIA_PUBLIC_URL: "http://localhost:3100" }), "rupload");
+  assert.equal(instagramUploadMode({ INSTAGRAM_UPLOAD_MODE: "invalid" }), "rupload");
+
+  // With valid https:// MEDIA_PUBLIC_URL and unset/invalid INSTAGRAM_UPLOAD_MODE: defaults to url
+  assert.equal(instagramUploadMode({ MEDIA_PUBLIC_URL: "https://fanout.example.com" }), "url");
+  assert.equal(instagramUploadMode({ MEDIA_PUBLIC_URL: "https://fanout.example.com", INSTAGRAM_UPLOAD_MODE: "" }), "url");
+  assert.equal(instagramUploadMode({ MEDIA_PUBLIC_URL: "https://fanout.example.com", INSTAGRAM_UPLOAD_MODE: "invalid" }), "url");
+
+  // Explicit opt-ins always win
   assert.equal(instagramUploadMode({ INSTAGRAM_UPLOAD_MODE: "url" }), "url");
-  assert.equal(instagramUploadMode({ INSTAGRAM_UPLOAD_MODE: "RUPLOAD" }), "rupload");
-  assert.equal(instagramUploadMode({ INSTAGRAM_UPLOAD_MODE: "invalid" }), "auto");
+  assert.equal(instagramUploadMode({ MEDIA_PUBLIC_URL: "https://fanout.example.com", INSTAGRAM_UPLOAD_MODE: "auto" }), "auto");
+  assert.equal(instagramUploadMode({ MEDIA_PUBLIC_URL: "https://fanout.example.com", INSTAGRAM_UPLOAD_MODE: "RUPLOAD" }), "rupload");
+  assert.equal(instagramUploadMode({ INSTAGRAM_UPLOAD_MODE: "AUTO" }), "auto");
 
   assert.equal(instagramRuploadMaxMb({}), 15);
   assert.equal(instagramRuploadMaxMb({ INSTAGRAM_RUPLOAD_MAX_MB: "25" }), 25);
