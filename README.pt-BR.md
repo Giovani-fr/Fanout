@@ -2,6 +2,7 @@
 
 # Fanout
 
+![CI](https://github.com/Giovani-fr/Fanout/actions/workflows/ci.yml/badge.svg)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)
 ![Next.js 15](https://img.shields.io/badge/Next.js-15-000000?logo=nextdotjs&logoColor=white)
 ![PostgreSQL & Prisma](https://img.shields.io/badge/PostgreSQL-Prisma-2D3748?logo=postgresql&logoColor=white)
@@ -23,6 +24,7 @@ Publicar o mesmo vídeo curto em cinco redes normalmente exige repetir o upload 
 - [Integração com o TikTok e Aprovação em Duas Etapas](#integração-com-o-tiktok-e-aprovação-em-duas-etapas)
 - [Guia Passo a Passo (do Zero até Rodar)](#guia-passo-a-passo-do-zero-até-rodar)
 - [Segurança, Confiabilidade e Testes](#segurança-confiabilidade-e-testes)
+- [Como Usei IA](#como-usei-ia)
 - [Estrutura do Monorepo e Índice da Documentação](#estrutura-do-monorepo-e-índice-da-documentação)
 - [Licença](#licença)
 
@@ -290,10 +292,28 @@ Cobertura automatizada verificada nos 4 workspaces (**206 testes passando, 0 fal
 
 ---
 
+## Como Usei IA
+
+O Fanout foi desenvolvido com assistentes de IA atuando como par de engenharia, sob direção arquitetural humana e validação rigorosa em ambiente real:
+
+- **Papel do autor vs. IA:** Eu defini a arquitetura (monorepo self-hosted em Docker Compose, PostgreSQL/Prisma, Redis/BullMQ, isolamento de rede do `apps/media`), as regras de segurança e testes (100% fakes locais nos testes automatizados, zero segredos no Git, validação ponta a ponta em VPS real) e o escopo do produto. A IA atuou como par para pesquisa de APIs, implementação e escrita de testes — com cada entrega revisada e validada contra o comportamento real das plataformas.
+- **Erros reais da IA, premissas quebradas e decisões/correções aplicadas (conferidos no `git log`):**
+  1. **`.gitignore` sem âncora (`uploads/` e `data/`):** Funcionava localmente porque os arquivos já estavam em disco, mas deixou `apps/web/src/app/api/uploads/**` fora do Git, causando `404` no primeiro deploy real. Corrigido ancorando `/data/` e `/uploads/` na raiz do repositório (`a78f1d0`).
+  2. **Classificação de erros Meta e polling de vídeo no Instagram:** O tratamento inicial marcava qualquer `OAuthException` como token expirado (mascarando erros de parâmetro `code: 100` e descartando `error_user_msg`) e consultava `video_status` em containers `video_url` (causando `subcode 2207065`). Corrigido restringindo `reauth_required` a HTTP `401` / `code: 190` e removendo `video_status` do polling `video_url` (`c826fed`, `ba45745`).
+  3. **Premissas de transporte de mídia (`rupload` vs. `video_url` / `file_url`):** Testes reais invalidaram os padrões iniciais de upload: o `rupload` síncrono do Instagram falhou com `HTTP 400` em arquivos maiores e depois até em vídeos `<= 15 MB`, enquanto o crawler do Facebook barrou URLs de túnel temporário por `robots.txt`. Resolvido com o servidor isolado `apps/media` + `/robots.txt`, padrão `rupload` binário no Facebook Reels e padrão `url` no Instagram quando `MEDIA_PUBLIC_URL` está configurado (`0e9b772`, `ed2389b`, `44f314c`, `7dd5370`).
+  4. **Teto de 500 bytes UTF-8 no Threads:** O adaptador de templates contava apenas caracteres e estourava 500 bytes em textos em português com acentos e emojis. Corrigido com truncamento seguro por grafema via `Intl.Segmenter` respeitando code points e bytes UTF-8 (`7dd5370`).
+  5. **Redirecionamento na raiz `/` na auditoria do TikTok:** Redirecionar `/` direto para `/login` gerou recusa inicial do Website URL no App Review em Produção. Optei por **não** fornecer senha de produção a revisores externos e decidi implementar uma landing page pública na raiz `/` para visitantes deslogados, mantendo `/` como Dashboard para sessões autenticadas e preservando todas as rotas privadas protegidas (`8fae9a8`) — aprovado na resubmissão.
+  6. **Decisões explícitas de escopo e congelamento em auditoria:** Manter o produto focado exclusivamente em vídeo (evitando inflar escopo com posts estáticos) e congelar alterações na UI e no OAuth do TikTok enquanto a auditoria separada de Direct Post está `Under review`, unificando apenas os controles das demais plataformas (`7dd5370`).
+
+---
+
 ## Estrutura do Monorepo e Índice da Documentação
 
 ```text
 .
+├── .github/
+│   └── workflows/
+│       └── ci.yml           # CI no GitHub Actions (typecheck, 206 testes com fakes locais e build)
 ├── apps/
 │   ├── web/                 # Interface Next.js 15 App Router, auth, callbacks OAuth, upload em chunks e APIs de posts
 │   ├── worker/              # Processador BullMQ de publicação, refresh/checagem de tokens e limpeza segura de disco

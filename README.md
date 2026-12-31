@@ -2,6 +2,7 @@ English | [Português (Brasil)](./README.pt-BR.md)
 
 # Fanout
 
+![CI](https://github.com/Giovani-fr/Fanout/actions/workflows/ci.yml/badge.svg)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)
 ![Next.js 15](https://img.shields.io/badge/Next.js-15-000000?logo=nextdotjs&logoColor=white)
 ![PostgreSQL & Prisma](https://img.shields.io/badge/PostgreSQL-Prisma-2D3748?logo=postgresql&logoColor=white)
@@ -23,6 +24,7 @@ Publishing a single short-form video across five networks normally means repeati
 - [TikTok Integration & Two-Stage Production Approval](#tiktok-integration--two-stage-production-approval)
 - [Step-by-Step Setup Guide](#step-by-step-setup-guide)
 - [Security, Reliability & Testing](#security-reliability--testing)
+- [How I Used AI](#how-i-used-ai)
 - [Monorepo Structure & Documentation Index](#monorepo-structure--documentation-index)
 - [License](#license)
 
@@ -290,10 +292,28 @@ Verified automated test coverage across all 4 workspaces (**206 passing tests, 0
 
 ---
 
+## How I Used AI
+
+Fanout was built with AI coding assistants acting as an engineering pair, under strict human architectural ownership and real-world verification:
+
+- **Author vs. AI responsibilities:** I defined the architecture (self-hosted Docker Compose monorepo, PostgreSQL/Prisma, Redis/BullMQ, network isolation for `apps/media`), security and testing rules (100% local fakes for automated tests, zero secrets committed to Git, end-to-end validation on a real VPS), and platform scope. AI assisted with API research, implementation, and unit test scaffolding — with every change reviewed and validated against live platform behavior.
+- **Real AI mistakes, broken assumptions, and human corrections (verified in `git log`):**
+  1. **Unanchored `.gitignore` rules (`uploads/` and `data/`):** Worked locally where the files already existed on disk, but silently kept `apps/web/src/app/api/uploads/**` out of Git, causing `404` on the first real deployment. Fixed by anchoring `/data/` and `/uploads/` to the repository root (`a78f1d0`).
+  2. **Meta error classification & Instagram video polling:** The initial error mapper treated every `OAuthException` as an expired token (masking `code: 100` parameter errors and discarding `error_user_msg`), and status polling queried `video_status` on `video_url` containers (triggering `subcode 2207065`). Fixed by restricting `reauth_required` strictly to HTTP `401` / `code: 190` and removing `video_status` from `video_url` polling (`c826fed`, `ba45745`).
+  3. **Media transport assumptions (`rupload` vs. `video_url` / `file_url`):** Real-world runs disproved the initial upload defaults: Instagram's synchronous `rupload` failed with `HTTP 400` on larger Reels and intermittently even on videos `<= 15 MB`, while Facebook's crawler blocked temporary tunnel URLs via `robots.txt`. Resolved by introducing the isolated `apps/media` service with `/robots.txt`, defaulting Facebook Reels to binary `rupload`, and defaulting Instagram to `video_url` whenever `MEDIA_PUBLIC_URL` is configured (`0e9b772`, `ed2389b`, `44f314c`, `7dd5370`).
+  4. **Threads 500-byte UTF-8 ceiling:** The initial template adapter counted characters rather than UTF-8 bytes and exceeded 500 bytes on Portuguese captions containing accents and emojis. Fixed with grapheme-safe truncation via `Intl.Segmenter` enforcing both Unicode code points and UTF-8 bytes (`7dd5370`).
+  5. **Root `/` redirect during TikTok App Review:** Redirecting `/` straight to `/login` caused an initial Website URL rejection during TikTok Production App Review. Rather than handing out a production password to external reviewers, I chose to serve a public landing page at `/` for unauthenticated visitors while keeping `/` as the authenticated Dashboard and leaving every private route locked behind session middleware (`8fae9a8`) — approved on resubmission.
+  6. **Explicit scope discipline & audit freeze:** Kept the product strictly focused on video publishing (avoiding scope creep into static image/text posts) and froze changes to TikTok's UI and OAuth flow while the separate Direct Post Audit remains `Under review`, unifying only the controls for the other platforms (`7dd5370`).
+
+---
+
 ## Monorepo Structure & Documentation Index
 
 ```text
 .
+├── .github/
+│   └── workflows/
+│       └── ci.yml           # GitHub Actions CI (typecheck, 206 local-fake tests & production build)
 ├── apps/
 │   ├── web/                 # Next.js 15 App Router UI, auth, OAuth callbacks, chunked upload & post APIs
 │   ├── worker/              # BullMQ publish processor, token refresh/health sweeps & safe cleanup
