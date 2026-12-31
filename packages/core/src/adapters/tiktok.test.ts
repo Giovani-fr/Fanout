@@ -8,6 +8,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   createTikTokAdapter,
+  DEFAULT_CHUNK_BYTES,
+  MAX_CHUNK_BYTES,
   MAX_CHUNKS,
   MAX_FINAL_CHUNK_BYTES,
   MIN_CHUNK_BYTES,
@@ -268,39 +270,111 @@ test("revoke sends client_key, client_secret and token to /v2/oauth/revoke/", as
 
 // ---------- planTikTokChunks ----------
 
+function assertChunkInvariants(plan: ReturnType<typeof planTikTokChunks>) {
+  assert.equal(plan.ranges.length, plan.totalChunkCount);
+  assert.equal(plan.ranges[0]!.start, 0);
+  assert.equal(plan.ranges[plan.ranges.length - 1]!.end, plan.videoSize - 1);
+  let covered = 0;
+  for (let i = 0; i < plan.ranges.length; i++) {
+    const r = plan.ranges[i]!;
+    assert.equal(r.start, covered);
+    assert.equal(r.size, r.end - r.start + 1);
+    covered += r.size;
+  }
+  assert.equal(covered, plan.videoSize);
+
+  if (plan.totalChunkCount === 1) {
+    assert.equal(plan.chunkSize, plan.videoSize);
+    assert.ok(plan.videoSize <= MAX_CHUNK_BYTES);
+  } else {
+    assert.ok(plan.totalChunkCount >= 2 && plan.totalChunkCount <= MAX_CHUNKS);
+    assert.ok(plan.chunkSize >= MIN_CHUNK_BYTES && plan.chunkSize <= MAX_CHUNK_BYTES);
+    assert.equal(plan.totalChunkCount, Math.floor(plan.videoSize / plan.chunkSize));
+    assert.ok(plan.ranges[plan.ranges.length - 1]!.size <= MAX_FINAL_CHUNK_BYTES);
+  }
+}
+
 test("planTikTokChunks: < 5 MB file uses 1 chunk equal to videoSize", () => {
-  const plan = planTikTokChunks(2 * MB, 10 * MB);
+  const plan = planTikTokChunks(2 * MB, DEFAULT_CHUNK_BYTES);
   assert.equal(plan.chunkSize, 2 * MB);
   assert.equal(plan.totalChunkCount, 1);
   assert.deepEqual(plan.ranges, [{ start: 0, end: 2 * MB - 1, size: 2 * MB }]);
+  assertChunkInvariants(plan);
 });
 
-test("planTikTokChunks: 15 MB with 10 MB chunk yields 1 chunk of 15 MB via Math.floor", () => {
-  const plan = planTikTokChunks(15 * MB, 10 * MB);
-  assert.equal(plan.chunkSize, 10 * MB);
+test("planTikTokChunks: production regression 14,944,589 bytes (~14.25 MB) uses 1 chunk with chunkSize === videoSize", () => {
+  const prodSize = 14_944_589;
+  const plan = planTikTokChunks(prodSize, DEFAULT_CHUNK_BYTES);
   assert.equal(plan.totalChunkCount, 1);
-  assert.deepEqual(plan.ranges, [{ start: 0, end: 15 * MB - 1, size: 15 * MB }]);
+  assert.equal(plan.chunkSize, prodSize);
+  assert.deepEqual(plan.ranges, [{ start: 0, end: prodSize - 1, size: prodSize }]);
+  assertChunkInvariants(plan);
+});
+
+test("planTikTokChunks: exact boundaries around 10 MB, 20 MB, 64 MB, and > 64 MB", () => {
+  // 10 MB + 1 with 10 MB preferred -> single chunk with chunkSize === videoSize
+  const tenPlusOne = planTikTokChunks(10 * MB + 1, DEFAULT_CHUNK_BYTES);
+  assert.equal(tenPlusOne.totalChunkCount, 1);
+  assert.equal(tenPlusOne.chunkSize, 10 * MB + 1);
+  assert.deepEqual(tenPlusOne.ranges, [{ start: 0, end: 10 * MB, size: 10 * MB + 1 }]);
+  assertChunkInvariants(tenPlusOne);
+
+  // 20 MB - 1 with 10 MB preferred -> single chunk with chunkSize === videoSize
+  const twentyMinusOne = planTikTokChunks(20 * MB - 1, DEFAULT_CHUNK_BYTES);
+  assert.equal(twentyMinusOne.totalChunkCount, 1);
+  assert.equal(twentyMinusOne.chunkSize, 20 * MB - 1);
+  assert.deepEqual(twentyMinusOne.ranges, [{ start: 0, end: 20 * MB - 2, size: 20 * MB - 1 }]);
+  assertChunkInvariants(twentyMinusOne);
+
+  // Exactly 20 MB with 10 MB preferred -> 2 chunks of 10 MB
+  const exactTwenty = planTikTokChunks(20 * MB, DEFAULT_CHUNK_BYTES);
+  assert.equal(exactTwenty.totalChunkCount, 2);
+  assert.equal(exactTwenty.chunkSize, 10 * MB);
+  assert.deepEqual(exactTwenty.ranges, [
+    { start: 0, end: 10 * MB - 1, size: 10 * MB },
+    { start: 10 * MB, end: 20 * MB - 1, size: 10 * MB },
+  ]);
+  assertChunkInvariants(exactTwenty);
+
+  // Exactly 64 MB: single chunk when preferred = 64 MB; 6 chunks when preferred = 10 MB
+  const sixtyFourSingle = planTikTokChunks(64 * MB, MAX_CHUNK_BYTES);
+  assert.equal(sixtyFourSingle.totalChunkCount, 1);
+  assert.equal(sixtyFourSingle.chunkSize, 64 * MB);
+  assert.deepEqual(sixtyFourSingle.ranges, [{ start: 0, end: 64 * MB - 1, size: 64 * MB }]);
+  assertChunkInvariants(sixtyFourSingle);
+
+  const sixtyFourMulti = planTikTokChunks(64 * MB, DEFAULT_CHUNK_BYTES);
+  assert.equal(sixtyFourMulti.totalChunkCount, 6);
+  assert.equal(sixtyFourMulti.chunkSize, 10 * MB);
+  assert.equal(sixtyFourMulti.ranges[5]!.size, 14 * MB);
+  assertChunkInvariants(sixtyFourMulti);
+
+  // 70 MB with preferred = 64 MB -> forced into 2 chunks of 35 MB (TikTok requires >= 2 chunks above 64 MB)
+  const seventy = planTikTokChunks(70 * MB, MAX_CHUNK_BYTES);
+  assert.equal(seventy.totalChunkCount, 2);
+  assert.equal(seventy.chunkSize, 35 * MB);
+  assert.deepEqual(seventy.ranges, [
+    { start: 0, end: 35 * MB - 1, size: 35 * MB },
+    { start: 35 * MB, end: 70 * MB - 1, size: 35 * MB },
+  ]);
+  assertChunkInvariants(seventy);
 });
 
 test("planTikTokChunks: 25 MB with 10 MB chunk yields 2 chunks (10 MB + 15 MB)", () => {
-  const plan = planTikTokChunks(25 * MB, 10 * MB);
+  const plan = planTikTokChunks(25 * MB, DEFAULT_CHUNK_BYTES);
   assert.equal(plan.chunkSize, 10 * MB);
   assert.equal(plan.totalChunkCount, 2);
   assert.deepEqual(plan.ranges, [
     { start: 0, end: 10 * MB - 1, size: 10 * MB },
     { start: 10 * MB, end: 25 * MB - 1, size: 15 * MB },
   ]);
+  assertChunkInvariants(plan);
 });
 
 test("planTikTokChunks: large file adjusts chunkSize to stay <= 1000 chunks and final chunk <= 128 MB", () => {
   const twentyGb = 20 * 1024 * MB;
-  const plan = planTikTokChunks(twentyGb, 10 * MB);
-  assert.ok(plan.totalChunkCount >= 1 && plan.totalChunkCount <= MAX_CHUNKS);
-  assert.equal(plan.ranges.length, plan.totalChunkCount);
-  assert.equal(plan.ranges[0]!.start, 0);
-  const last = plan.ranges[plan.ranges.length - 1]!;
-  assert.equal(last.end, twentyGb - 1);
-  assert.ok(last.size <= MAX_FINAL_CHUNK_BYTES);
+  const plan = planTikTokChunks(twentyGb, DEFAULT_CHUNK_BYTES);
+  assertChunkInvariants(plan);
 
   // Oversized file beyond TikTok's maximum chunk capacity fails cleanly
   assert.throws(

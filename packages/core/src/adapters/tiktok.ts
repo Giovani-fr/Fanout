@@ -91,18 +91,24 @@ export function tiktokPublishMode(env: NodeJS.ProcessEnv = process.env): TikTokP
 
 /**
  * Computes TikTok FILE_UPLOAD chunk parameters and byte ranges.
- * Official rules: 5 MB..64 MB per chunk, files < 5 MB go as 1 chunk (`chunkSize = videoSize`),
- * `totalChunkCount = Math.floor(videoSize / chunkSize)` (1..1000), and the last chunk absorbs
- * trailing bytes up to 128 MB.
+ * Official rules:
+ * - Single chunk (`totalChunkCount === 1`): allowed up to 64 MB (`MAX_CHUNK_BYTES`), and `chunkSize` MUST equal `videoSize`.
+ * - Multi-chunk (`totalChunkCount >= 2`): `5 MB <= chunkSize <= 64 MB`, `totalChunkCount = Math.floor(videoSize / chunkSize)`
+ *   (2..1000), and the last chunk absorbs trailing bytes up to 128 MB (`MAX_FINAL_CHUNK_BYTES`).
+ * - Files > 64 MB must use at least 2 chunks.
  */
 export function planTikTokChunks(videoSize: number, preferredChunkBytes = DEFAULT_CHUNK_BYTES): TikTokChunkPlan {
   if (!Number.isFinite(videoSize) || !Number.isInteger(videoSize) || videoSize <= 0) {
     throw new PlatformError("video_invalid", "The video file is empty or has an invalid size.");
   }
 
-  const preferred = Math.min(MAX_CHUNK_BYTES, Math.max(MIN_CHUNK_BYTES, Math.floor(preferredChunkBytes)));
+  const rawPreferred = Number.isFinite(preferredChunkBytes) ? preferredChunkBytes : DEFAULT_CHUNK_BYTES;
+  const preferred = Math.min(MAX_CHUNK_BYTES, Math.max(MIN_CHUNK_BYTES, Math.floor(rawPreferred)));
 
-  if (videoSize < MIN_CHUNK_BYTES || videoSize <= preferred) {
+  // Single-chunk path: whenever the video fits in <= 64 MB and either is below 5 MB or cannot
+  // form at least 2 chunks of `preferred`, send it in 1 chunk with chunkSize === videoSize.
+  // TikTok rejects HTTP 400 ("The chunk size is invalid") if total_chunk_count === 1 with chunk_size !== video_size.
+  if (videoSize <= MAX_CHUNK_BYTES && (videoSize < MIN_CHUNK_BYTES || videoSize < 2 * preferred)) {
     return {
       videoSize,
       chunkSize: videoSize,
@@ -111,15 +117,20 @@ export function planTikTokChunks(videoSize: number, preferredChunkBytes = DEFAUL
     };
   }
 
+  // Multi-chunk path: for files > 64 MB, cap `preferred` at Math.floor(videoSize / 2) so
+  // totalChunkCount = Math.floor(videoSize / chunkSize) is guaranteed to be >= 2.
+  const effectivePreferred =
+    videoSize > MAX_CHUNK_BYTES ? Math.min(preferred, Math.floor(videoSize / 2)) : preferred;
+
   // Ensure Math.floor(videoSize / chunkSize) <= MAX_CHUNKS (i.e. videoSize < (MAX_CHUNKS + 1) * chunkSize).
   const minNeededForChunkCap = Math.floor(videoSize / (MAX_CHUNKS + 1)) + 1;
-  const chunkSize = Math.max(preferred, minNeededForChunkCap);
-  if (chunkSize > MAX_CHUNK_BYTES) {
+  const chunkSize = Math.max(effectivePreferred, minNeededForChunkCap);
+  if (chunkSize < MIN_CHUNK_BYTES || chunkSize > MAX_CHUNK_BYTES) {
     throw new PlatformError("video_invalid", "The video file exceeds TikTok's maximum chunked upload size.");
   }
 
   const totalChunkCount = Math.floor(videoSize / chunkSize);
-  if (totalChunkCount < 1 || totalChunkCount > MAX_CHUNKS) {
+  if (totalChunkCount < 2 || totalChunkCount > MAX_CHUNKS) {
     throw new PlatformError("video_invalid", "The video file cannot be split within TikTok's chunk limits.");
   }
 
